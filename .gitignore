@@ -1,0 +1,13 @@
+# Local user data and runtime files
+devices.json
+presets.json
+settings.json
+ADB Remote.lnk
+*.lnk
+.installed
+*.log
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db
