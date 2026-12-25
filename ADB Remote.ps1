@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.5'
+$script:AppVersion = '1.1.6'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1149,7 +1149,7 @@ $cboPresets.Size = New-Object System.Drawing.Size(210, 22)
 $grpDevice.Controls.Add($cboPresets)
 $iconFont = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11)
 $btnSavePreset = New-Object System.Windows.Forms.Button
-$btnSavePreset.Text = [string][char]0xE8B7
+$btnSavePreset.Text = [string][char]0xE74E
 $btnSavePreset.Font = $iconFont
 $btnSavePreset.AccessibleName = 'Save preset'
 $btnSavePreset.Location = New-Object System.Drawing.Point(304, 240)
