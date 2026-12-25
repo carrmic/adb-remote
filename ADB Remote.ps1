@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.6'
+$script:AppVersion = '1.1.7'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -2090,27 +2090,33 @@ $nudBuffer.Add_Validated({ try { Commit-NumericField $nudBuffer 0 5000 } catch {
 $txtBitrate.Add_Leave({ Sync-ActiveDeviceState })
 $txtExtra.Add_Leave({ Sync-ActiveDeviceState })
 
-# Connection/device information area under the Screen and Pair buttons.
+# Connected device information box in the preset row area.
+$grpConnectedInfo = New-Object System.Windows.Forms.GroupBox
+$grpConnectedInfo.Text = 'Connected Device Info'
+$grpConnectedInfo.Location = New-Object System.Drawing.Point(410, 227)
+$grpConnectedInfo.Size = New-Object System.Drawing.Size(318, 57)
+$grpConnectedInfo.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$grpConnectedInfo.ForeColor = [System.Drawing.Color]::DimGray
+$grpConnectedInfo.Visible = $false
+$grpDevice.Controls.Add($grpConnectedInfo)
 $lblInfo1 = New-Object System.Windows.Forms.Label
 $lblInfo1.Text = ''
 $lblInfo1.AutoSize = $false
-$lblInfo1.Location = New-Object System.Drawing.Point(412, 239)
-$lblInfo1.Size = New-Object System.Drawing.Size(312, 16)
+$lblInfo1.Location = New-Object System.Drawing.Point(6, 15)
+$lblInfo1.Size = New-Object System.Drawing.Size(306, 16)
 $lblInfo1.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo1.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo1.AutoEllipsis = $true
-$lblInfo1.Visible = $false
-$grpDevice.Controls.Add($lblInfo1)
+$grpConnectedInfo.Controls.Add($lblInfo1)
 $lblInfo2 = New-Object System.Windows.Forms.Label
 $lblInfo2.Text = ''
 $lblInfo2.AutoSize = $false
-$lblInfo2.Location = New-Object System.Drawing.Point(412, 255)
-$lblInfo2.Size = New-Object System.Drawing.Size(312, 16)
+$lblInfo2.Location = New-Object System.Drawing.Point(6, 31)
+$lblInfo2.Size = New-Object System.Drawing.Size(306, 16)
 $lblInfo2.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo2.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo2.AutoEllipsis = $true
-$lblInfo2.Visible = $false
-$grpDevice.Controls.Add($lblInfo2)
+$grpConnectedInfo.Controls.Add($lblInfo2)
 
 $form.Add_Deactivate({
     try {
@@ -4582,10 +4588,9 @@ function Get-AspectRatioText {
 }
 
 function Update-DeviceInfoLabel {
-    if (-not $lblInfo1 -or $lblInfo1.IsDisposed) { return }
+    if (-not $grpConnectedInfo -or $grpConnectedInfo.IsDisposed) { return }
     if (-not $script:UiConnected -or $script:CurrentIndex -lt 0 -or $script:CurrentIndex -ge $script:Devices.Count) {
-        $lblInfo1.Visible = $false
-        $lblInfo2.Visible = $false
+        $grpConnectedInfo.Visible = $false
         return
     }
     $d = $script:Devices[$script:CurrentIndex]
@@ -4639,8 +4644,7 @@ function Update-DeviceInfoLabel {
 
     $lblInfo1.Text = $line1
     $lblInfo2.Text = $line2
-    $lblInfo1.Visible = $true
-    $lblInfo2.Visible = $true
+    $grpConnectedInfo.Visible = $true
     try {
         $script:FastTip.SetToolTip($lblInfo1, $line1)
         $script:FastTip.SetToolTip($lblInfo2, $line2)
