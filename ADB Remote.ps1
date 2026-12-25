@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.9'
+$script:AppVersion = '1.2.0'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -960,17 +960,150 @@ function Request-InstallTooling {
 $fontUI    = New-Object System.Drawing.Font('Segoe UI', 9)
 $fontBold  = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 $fontTitle = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-$fontBig   = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$fontBig   = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 $fontMono  = New-Object System.Drawing.Font('Consolas', 9)
+$fontSmall = New-Object System.Drawing.Font('Segoe UI', 8)
+$fontSmallBold = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Bold)
+$script:UiFont = $fontUI
+$script:UiBold = $fontBold
+$script:UiSmall = $fontSmall
+$script:UiSmallBold = $fontSmallBold
+$script:UiCollapsedH = 438
+$script:UiExpandedH = 626
+$script:UiWidth = 656
+
+if (-not ('DarkTitleBar' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DarkTitleBar {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+    public static void Apply(IntPtr h) {
+        try { int v = 1; DwmSetWindowAttribute(h, 20, ref v, sizeof(int)); } catch { }
+        try { int v2 = 1; DwmSetWindowAttribute(h, 19, ref v2, sizeof(int)); } catch { }
+    }
+}
+'@
+}
+
+if (-not ('DarkCheckBox' -as [type])) {
+    Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+public class DarkCheckBox : CheckBox {
+    public DarkCheckBox() {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        ForeColor = Color.FromArgb(217, 222, 230);
+    }
+    private static GraphicsPath RoundRect(Rectangle r, float rad) {
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(rad * 2f, Math.Min(r.Width, r.Height));
+        if (d <= 0.01f) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color bg = Color.FromArgb(31, 34, 40);
+        try { if (Parent != null && Parent.BackColor.A > 0) bg = Parent.BackColor; } catch { }
+        g.Clear(bg);
+        int box = 14;
+        int by = Math.Max(0, (Height - box) / 2);
+        Rectangle br = new Rectangle(0, by, box, box);
+        using (GraphicsPath p = RoundRect(br, 3f)) {
+            Color fill = Checked ? Color.FromArgb(232, 138, 63) : Color.FromArgb(31, 34, 40);
+            Color border = Enabled ? (Checked ? Color.FromArgb(232, 138, 63) : Color.FromArgb(74, 82, 97)) : Color.FromArgb(55, 61, 71);
+            using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
+            using (Pen pen = new Pen(border, 1f)) g.DrawPath(pen, p);
+        }
+        if (Checked) {
+            using (Pen pen = new Pen(Color.FromArgb(27, 30, 36), 1.8f)) {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new PointF[] { new PointF(box * 0.24f, by + box * 0.52f), new PointF(box * 0.43f, by + box * 0.72f), new PointF(box * 0.77f, by + box * 0.28f) });
+            }
+        }
+        Color fg = Enabled ? Color.FromArgb(217, 222, 230) : Color.FromArgb(110, 118, 132);
+        Rectangle tr = new Rectangle(20, 0, Math.Max(0, Width - 20), Height);
+        TextRenderer.DrawText(g, Text, Font, tr, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        if (Focused) ControlPaint.DrawFocusRectangle(g, new Rectangle(0, 0, Width, Height), fg, bg);
+    }
+}
+'@
+}
+
+function Style-DarkButton {
+    param($Button, [int]$Height = 26, [bool]$Icon = $false)
+    $Button.FlatStyle = 'Flat'
+    $Button.UseVisualStyleBackColor = $false
+    $Button.BackColor = [System.Drawing.Color]::FromArgb(42, 47, 56)
+    $Button.ForeColor = [System.Drawing.Color]::FromArgb(217, 222, 230)
+    $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(59, 66, 80)
+    $Button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(52, 58, 69)
+    $Button.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(70, 53, 38)
+    if (-not $Icon) { $Button.Font = $script:UiFont }
+    if ($Height -gt 0) { $Button.Size = New-Object System.Drawing.Size($Button.Width, $Height) }
+}
+
+function Style-DarkInput {
+    param($Control, [int]$Height = 24)
+    $Control.BackColor = [System.Drawing.Color]::FromArgb(26, 29, 35)
+    $Control.ForeColor = [System.Drawing.Color]::FromArgb(232, 236, 242)
+    if ($Control -is [System.Windows.Forms.ComboBox]) {
+        $Control.FlatStyle = 'Flat'
+        $Control.Font = $script:UiFont
+    } elseif ($Control -is [System.Windows.Forms.TextBox]) {
+        $Control.BorderStyle = 'FixedSingle'
+        $Control.Font = $script:UiFont
+    } elseif ($Control -is [System.Windows.Forms.NumericUpDown]) {
+        $Control.BorderStyle = 'FixedSingle'
+        $Control.Font = $script:UiFont
+    }
+    if ($Height -gt 0) { $Control.Height = $Height }
+}
+
+function Style-DarkCheck {
+    param($Check)
+    $Check.ForeColor = [System.Drawing.Color]::FromArgb(217, 222, 230)
+    $Check.Font = $script:UiFont
+    if ($Check -is [DarkCheckBox]) { return }
+    $Check.FlatStyle = 'Flat'
+    $Check.UseVisualStyleBackColor = $false
+    $Check.BackColor = [System.Drawing.Color]::Transparent
+    try { $Check.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(74, 82, 97) } catch { }
+    try { $Check.FlatAppearance.CheckedBackColor = [System.Drawing.Color]::FromArgb(232, 138, 63) } catch { }
+    try { $Check.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(52, 58, 69) } catch { }
+}
+
+function New-DarkLabel {
+    param([string]$Text, [int]$X, [int]$Y, [int]$W, [int]$H = 13, $Font = $null, $Color = $null)
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $Text
+    $l.AutoSize = $false
+    $l.Location = New-Object System.Drawing.Point($X, $Y)
+    $l.Size = New-Object System.Drawing.Size($W, $H)
+    $l.TextAlign = 'MiddleLeft'
+    if ($Font) { $l.Font = $Font } else { $l.Font = $script:UiSmall }
+    if ($Color) { $l.ForeColor = $Color } else { $l.ForeColor = [System.Drawing.Color]::FromArgb(152, 162, 179) }
+    $l.BackColor = [System.Drawing.Color]::Transparent
+    return $l
+}
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "ADB Remote $($script:AppVersion)"
-$form.ClientSize = New-Object System.Drawing.Size(910, 434)
+$form.ClientSize = New-Object System.Drawing.Size($script:UiWidth, $script:UiCollapsedH)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
 $form.Font = $fontUI
-$form.BackColor = [System.Drawing.Color]::FromArgb(245, 247, 250)
+$form.BackColor = [System.Drawing.Color]::FromArgb(31, 34, 40)
+$form.ForeColor = [System.Drawing.Color]::FromArgb(232, 236, 242)
 
 $appIconFile = Join-Path $script:IconDir 'toolbox.ico'
 if (Test-Path -LiteralPath $appIconFile) {
@@ -979,48 +1112,137 @@ if (Test-Path -LiteralPath $appIconFile) {
 
 # --- Left: device list ------------------------------------------------------
 
-$lblList = New-Object System.Windows.Forms.Label
-$lblList.Text = 'Devices'
-$lblList.Font = $fontTitle
-$lblList.AutoSize = $false
-$lblList.Location = New-Object System.Drawing.Point(12, 10)
-$lblList.Size = New-Object System.Drawing.Size(140, 22)
+# --- Left sidebar -----------------------------------------------------------
+
+$lblList = New-DarkLabel 'DEVICES' 12 12 140 13 $fontSmallBold ([System.Drawing.Color]::FromArgb(127, 138, 155))
 $form.Controls.Add($lblList)
 
 $lstDevices = New-Object System.Windows.Forms.ListBox
-$lstDevices.Location = New-Object System.Drawing.Point(12, 34)
-$lstDevices.Size = New-Object System.Drawing.Size(140, 348)
-$lstDevices.Font = $fontTitle
+$lstDevices.Location = New-Object System.Drawing.Point(12, 28)
+$lstDevices.Size = New-Object System.Drawing.Size(150, 172)
+$lstDevices.Font = $fontUI
 $lstDevices.IntegralHeight = $false
-$lstDevices.HorizontalScrollbar = $true
+$lstDevices.HorizontalScrollbar = $false
+$lstDevices.BorderStyle = 'None'
+$lstDevices.BackColor = [System.Drawing.Color]::FromArgb(31, 34, 40)
+$lstDevices.ForeColor = [System.Drawing.Color]::FromArgb(199, 206, 217)
+$lstDevices.DrawMode = 'OwnerDrawFixed'
+$lstDevices.ItemHeight = 30
+$lstDevices.Add_DrawItem({
+    param($sender, $e)
+    if ($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count) { return }
+    $g = $e.Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $r = $e.Bounds
+    $selected = (($e.State -band [System.Windows.Forms.DrawItemState]::Selected) -ne 0)
+    if ($selected) {
+        $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(49, 55, 66))
+        $g.FillRectangle($bg, $r.X + 1, $r.Y + 1, $r.Width - 2, $r.Height - 2)
+        $bg.Dispose()
+        $bar = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(232, 138, 63))
+        $g.FillRectangle($bar, $r.X + 1, $r.Y + 3, 3, $r.Height - 6)
+        $bar.Dispose()
+    }
+    $isConn = $false
+    try { $isConn = ($script:UiConnected -and $e.Index -eq $script:CurrentIndex) } catch { }
+    $dotBrush = New-Object System.Drawing.SolidBrush($(if ($isConn) { [System.Drawing.Color]::FromArgb(82, 183, 136) } else { [System.Drawing.Color]::FromArgb(90, 100, 114) }))
+    $g.FillEllipse($dotBrush, $r.X + 9, $r.Y + 12, 6, 6)
+    $dotBrush.Dispose()
+    $txt = [string]$sender.Items[$e.Index]
+    $fmt = New-Object System.Drawing.StringFormat
+    $fmt.LineAlignment = 'Center'
+    $fmt.Trimming = 'EllipsisCharacter'
+    $fmt.FormatFlags = 'NoWrap'
+    $tr = New-Object System.Drawing.RectangleF(($r.X + 21), $r.Y, ($r.Width - 25), $r.Height)
+    $tb = New-Object System.Drawing.SolidBrush($(if ($selected) { [System.Drawing.Color]::FromArgb(242, 244, 248) } else { [System.Drawing.Color]::FromArgb(199, 206, 217) }))
+    $tf = if ($selected) { $script:UiBold } else { $script:UiFont }
+    $g.DrawString($txt, $tf, $tb, $tr, $fmt)
+    $tb.Dispose()
+    $fmt.Dispose()
+})
 $form.Controls.Add($lstDevices)
 
 $btnAdd = New-Object System.Windows.Forms.Button
 $btnAdd.Text = 'Add device'
-$btnAdd.Location = New-Object System.Drawing.Point(12, 392)
-$btnAdd.Size = New-Object System.Drawing.Size(76, 30)
+$btnAdd.Location = New-Object System.Drawing.Point(12, 204)
+$btnAdd.Size = New-Object System.Drawing.Size(84, 26)
+Style-DarkButton $btnAdd
 $form.Controls.Add($btnAdd)
 
 $btnRemove = New-Object System.Windows.Forms.Button
 $btnRemove.Text = 'Remove'
-$btnRemove.Location = New-Object System.Drawing.Point(92, 392)
-$btnRemove.Size = New-Object System.Drawing.Size(60, 30)
+$btnRemove.Location = New-Object System.Drawing.Point(102, 204)
+$btnRemove.Size = New-Object System.Drawing.Size(60, 26)
+Style-DarkButton $btnRemove
 $form.Controls.Add($btnRemove)
+
+$btnPair = New-Object System.Windows.Forms.Button
+$btnPair.Text = 'Pair...'
+$btnPair.Location = New-Object System.Drawing.Point(12, 236)
+$btnPair.Size = New-Object System.Drawing.Size(150, 26)
+Style-DarkButton $btnPair
+$form.Controls.Add($btnPair)
+
+$sep1 = New-Object System.Windows.Forms.Panel
+$sep1.Location = New-Object System.Drawing.Point(12, 270)
+$sep1.Size = New-Object System.Drawing.Size(150, 1)
+$sep1.BackColor = [System.Drawing.Color]::FromArgb(46, 52, 64)
+$form.Controls.Add($sep1)
+
+$chkFastKeys = New-Object DarkCheckBox
+$chkFastKeys.Text = 'Fast Remote'
+$chkFastKeys.AutoSize = $false
+$chkFastKeys.Size = New-Object System.Drawing.Size(146, 18)
+$chkFastKeys.Location = New-Object System.Drawing.Point(12, 278)
+$chkFastKeys.Checked = [bool]$script:FastKeys
+Style-DarkCheck $chkFastKeys
+$form.Controls.Add($chkFastKeys)
+
+$chkStayConnected = New-Object DarkCheckBox
+$chkStayConnected.Text = 'Stay connected'
+$chkStayConnected.AutoSize = $false
+$chkStayConnected.Size = New-Object System.Drawing.Size(146, 18)
+$chkStayConnected.Location = New-Object System.Drawing.Point(12, 300)
+$chkStayConnected.Checked = [bool]$script:StayConnected
+Style-DarkCheck $chkStayConnected
+$form.Controls.Add($chkStayConnected)
+
+$sep2 = New-Object System.Windows.Forms.Panel
+$sep2.Location = New-Object System.Drawing.Point(12, 326)
+$sep2.Size = New-Object System.Drawing.Size(150, 1)
+$sep2.BackColor = [System.Drawing.Color]::FromArgb(46, 52, 64)
+$form.Controls.Add($sep2)
 
 $btnDefaultSize = New-Object System.Windows.Forms.Button
 $btnDefaultSize.Text = 'Default size'
-$btnDefaultSize.Location = New-Object System.Drawing.Point(695, 397)
-$btnDefaultSize.Size = New-Object System.Drawing.Size(90, 24)
-$btnDefaultSize.Font = $fontUI
+$btnDefaultSize.Location = New-Object System.Drawing.Point(12, 334)
+$btnDefaultSize.Size = New-Object System.Drawing.Size(150, 26)
+Style-DarkButton $btnDefaultSize
 $btnDefaultSize.Add_Click({ Reset-RemoteSize })
 $form.Controls.Add($btnDefaultSize)
 
-# --- Right: device settings -------------------------------------------------
+$btnTools = New-Object System.Windows.Forms.Button
+$btnTools.Text = 'ADB + scrcpy...'
+$btnTools.Location = New-Object System.Drawing.Point(12, 366)
+$btnTools.Size = New-Object System.Drawing.Size(150, 26)
+Style-DarkButton $btnTools
+$form.Controls.Add($btnTools)
 
-$grpDevice = New-Object System.Windows.Forms.GroupBox
-$grpDevice.Text = 'Device settings'
-$grpDevice.Location = New-Object System.Drawing.Point(164, 8)
-$grpDevice.Size = New-Object System.Drawing.Size(734, 290)
+$btnLogToggle = New-Object System.Windows.Forms.Button
+$btnLogToggle.Text = 'Show log'
+$btnLogToggle.Location = New-Object System.Drawing.Point(12, 400)
+$btnLogToggle.Size = New-Object System.Drawing.Size(150, 26)
+Style-DarkButton $btnLogToggle
+$btnLogToggle.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(138, 90, 51)
+$btnLogToggle.ForeColor = [System.Drawing.Color]::FromArgb(240, 165, 99)
+$form.Controls.Add($btnLogToggle)
+
+# --- Right: device settings card --------------------------------------------
+
+$grpDevice = New-Object System.Windows.Forms.Panel
+$grpDevice.Location = New-Object System.Drawing.Point(172, 46)
+$grpDevice.Size = New-Object System.Drawing.Size(472, 380)
+$grpDevice.BackColor = [System.Drawing.Color]::FromArgb(36, 40, 48)
 $form.Controls.Add($grpDevice)
 
 function New-FieldLabel {
@@ -1034,201 +1256,217 @@ function New-FieldLabel {
     return $l
 }
 
-$lblName = New-FieldLabel 'Name' 14 29 100
+$lblDeviceSettings = New-DarkLabel 'DEVICE SETTINGS' 12 8 220 13 $fontSmallBold ([System.Drawing.Color]::FromArgb(127, 138, 155))
+$grpDevice.Controls.Add($lblDeviceSettings)
+
+$col1X = 12; $col2X = 241; $colW = 219
+
+$lblName = New-DarkLabel 'Name' $col1X 26 $colW
 $grpDevice.Controls.Add($lblName)
 $txtName = New-Object System.Windows.Forms.TextBox
-$txtName.Location = New-Object System.Drawing.Point(120, 26)
-$txtName.Size = New-Object System.Drawing.Size(220, 22)
+$txtName.Location = New-Object System.Drawing.Point($col1X, 40)
+$txtName.Size = New-Object System.Drawing.Size($colW, 24)
+Style-DarkInput $txtName 24
 $grpDevice.Controls.Add($txtName)
 
-$lblAddr = New-FieldLabel 'Address (IP:port)' 382 29 120
+$lblAddr = New-DarkLabel 'Address (IP:port)' $col2X 26 140
 $grpDevice.Controls.Add($lblAddr)
 $txtAddress = New-Object System.Windows.Forms.TextBox
-$txtAddress.Location = New-Object System.Drawing.Point(506, 26)
-$txtAddress.Size = New-Object System.Drawing.Size(130, 22)
+$txtAddress.Location = New-Object System.Drawing.Point($col2X, 40)
+$txtAddress.Size = New-Object System.Drawing.Size(146, 24)
+Style-DarkInput $txtAddress 24
 $grpDevice.Controls.Add($txtAddress)
 
 $btnFindPort = New-Object System.Windows.Forms.Button
 $btnFindPort.Text = 'Find port'
-$btnFindPort.Location = New-Object System.Drawing.Point(642, 25)
-$btnFindPort.Size = New-Object System.Drawing.Size(78, 24)
+$btnFindPort.Location = New-Object System.Drawing.Point(392, 40)
+$btnFindPort.Size = New-Object System.Drawing.Size(68, 24)
+Style-DarkButton $btnFindPort 24
 $grpDevice.Controls.Add($btnFindPort)
 
-$lblAudio = New-FieldLabel 'Audio' 14 63 100
+$lblAudio = New-DarkLabel 'Audio' $col1X 72 $colW
 $grpDevice.Controls.Add($lblAudio)
 $cboAudio = New-Object System.Windows.Forms.ComboBox
 $cboAudio.DropDownStyle = 'DropDownList'
-$cboAudio.Location = New-Object System.Drawing.Point(120, 60)
-$cboAudio.Size = New-Object System.Drawing.Size(220, 22)
+$cboAudio.Location = New-Object System.Drawing.Point($col1X, 86)
+$cboAudio.Size = New-Object System.Drawing.Size($colW, 24)
+Style-DarkInput $cboAudio 24
 [void]$cboAudio.Items.AddRange(@('Off', 'AAC', 'AAC (duplicate)'))
 $cboAudio.SelectedIndex = 0
 $grpDevice.Controls.Add($cboAudio)
 
-$lblBuffer = New-FieldLabel 'Audio buffer (ms)' 382 63 120
+$lblBuffer = New-DarkLabel 'Audio buffer (ms)' $col2X 72 $colW
 $grpDevice.Controls.Add($lblBuffer)
 $nudBuffer = New-Object System.Windows.Forms.NumericUpDown
-$nudBuffer.Location = New-Object System.Drawing.Point(506, 60)
-$nudBuffer.Size = New-Object System.Drawing.Size(80, 22)
+$nudBuffer.Location = New-Object System.Drawing.Point($col2X, 86)
+$nudBuffer.Size = New-Object System.Drawing.Size(90, 24)
 $nudBuffer.Minimum = 0
 $nudBuffer.Maximum = 5000
 $nudBuffer.Value = 200
+Style-DarkInput $nudBuffer 24
 $grpDevice.Controls.Add($nudBuffer)
 
-$lblCodec = New-FieldLabel 'Video codec' 14 97 100
+$lblCodec = New-DarkLabel 'Video codec' $col1X 118 $colW
 $grpDevice.Controls.Add($lblCodec)
 $cboCodec = New-Object System.Windows.Forms.ComboBox
 $cboCodec.DropDownStyle = 'DropDownList'
-$cboCodec.Location = New-Object System.Drawing.Point(120, 94)
-$cboCodec.Size = New-Object System.Drawing.Size(220, 22)
+$cboCodec.Location = New-Object System.Drawing.Point($col1X, 132)
+$cboCodec.Size = New-Object System.Drawing.Size($colW, 24)
+Style-DarkInput $cboCodec 24
 [void]$cboCodec.Items.AddRange(@('Auto', 'H.264', 'H.265'))
 $cboCodec.SelectedIndex = 0
 $grpDevice.Controls.Add($cboCodec)
 
-$lblSize = New-FieldLabel 'Max size (0 = native)' 382 97 120
+$lblSize = New-DarkLabel 'Max size (0 = native)' $col2X 118 $colW
 $grpDevice.Controls.Add($lblSize)
 $nudSize = New-Object System.Windows.Forms.NumericUpDown
-$nudSize.Location = New-Object System.Drawing.Point(506, 94)
-$nudSize.Size = New-Object System.Drawing.Size(80, 22)
+$nudSize.Location = New-Object System.Drawing.Point($col2X, 132)
+$nudSize.Size = New-Object System.Drawing.Size(90, 24)
 $nudSize.Minimum = 0
 $nudSize.Maximum = 4096
 $nudSize.Value = 0
+Style-DarkInput $nudSize 24
 $grpDevice.Controls.Add($nudSize)
 
-$lblFps = New-FieldLabel 'FPS (0 = native)' 14 131 100
+$lblFps = New-DarkLabel 'FPS (0 = native)' $col1X 164 $colW
 $grpDevice.Controls.Add($lblFps)
 $nudFps = New-Object System.Windows.Forms.NumericUpDown
-$nudFps.Location = New-Object System.Drawing.Point(120, 128)
-$nudFps.Size = New-Object System.Drawing.Size(80, 22)
+$nudFps.Location = New-Object System.Drawing.Point($col1X, 178)
+$nudFps.Size = New-Object System.Drawing.Size(90, 24)
 $nudFps.Minimum = 0
 $nudFps.Maximum = 240
 $nudFps.Value = 0
+Style-DarkInput $nudFps 24
 $grpDevice.Controls.Add($nudFps)
 
-$lblBitrate = New-FieldLabel 'Video bitrate' 382 131 120
+$lblBitrate = New-DarkLabel 'Video bitrate' $col2X 164 $colW
 $grpDevice.Controls.Add($lblBitrate)
 $txtBitrate = New-Object System.Windows.Forms.ComboBox
 $txtBitrate.DropDownStyle = 'DropDown'
-$txtBitrate.Location = New-Object System.Drawing.Point(506, 128)
-$txtBitrate.Size = New-Object System.Drawing.Size(80, 22)
+$txtBitrate.Location = New-Object System.Drawing.Point($col2X, 178)
+$txtBitrate.Size = New-Object System.Drawing.Size(108, 24)
+Style-DarkInput $txtBitrate 24
 [void]$txtBitrate.Items.AddRange(@('400K', '600K', '1M', '2M', '4M', '6M', '8M', '12M', '16M', '25M', '50M'))
 $txtBitrate.Text = '8M'
 $grpDevice.Controls.Add($txtBitrate)
-$lblBitrateHint = New-FieldLabel 'Default: 8M' 592 131 130
-$lblBitrateHint.ForeColor = [System.Drawing.Color]::Gray
-$lblBitrateHint.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$lblBitrateHint = New-DarkLabel 'Default: 8M' 355 178 100 24 $fontSmall ([System.Drawing.Color]::FromArgb(142, 152, 168))
 $grpDevice.Controls.Add($lblBitrateHint)
 
-$chkWeak = New-Object System.Windows.Forms.CheckBox
+$chkWeak = New-Object DarkCheckBox
 $chkWeak.Text = 'Weak link'
-$chkWeak.AutoSize = $true
-$chkWeak.Location = New-Object System.Drawing.Point(14, 164)
+$chkWeak.AutoSize = $false
+$chkWeak.Size = New-Object System.Drawing.Size(82, 18)
+$chkWeak.Location = New-Object System.Drawing.Point($col1X, 210)
+$chkWeak.Font = $fontUI
+Style-DarkCheck $chkWeak
 $grpDevice.Controls.Add($chkWeak)
-# The parenthetical explanation is a separate non-clickable label so the
-# checkbox's clickable area is only the box and the "Weak link" text.
-$weakHintX = 14 + [Math]::Max(70, $chkWeak.PreferredSize.Width) + 4
-$lblWeakHint = New-FieldLabel '(halve bitrate, force H.264)' $weakHintX 164 200
+$weakHintX = $col1X + 82 + 4
+$lblWeakHint = New-DarkLabel '(halve bitrate, force H.264)' $weakHintX 210 300 18 $fontSmall ([System.Drawing.Color]::FromArgb(142, 152, 168))
 $grpDevice.Controls.Add($lblWeakHint)
 
-$lblExtra = New-FieldLabel 'Extra scrcpy args' 14 197 104
+$lblExtra = New-DarkLabel 'Extra scrcpy args' $col1X 234 $colW
 $grpDevice.Controls.Add($lblExtra)
 $txtExtra = New-Object System.Windows.Forms.TextBox
-$txtExtra.Location = New-Object System.Drawing.Point(120, 194)
-$txtExtra.Size = New-Object System.Drawing.Size(600, 22)
+$txtExtra.Location = New-Object System.Drawing.Point($col1X, 248)
+$txtExtra.Size = New-Object System.Drawing.Size(448, 24)
+Style-DarkInput $txtExtra 24
 $grpDevice.Controls.Add($txtExtra)
 
-$lblPresets = New-FieldLabel 'Presets:' 14 243 56
-$lblPresets.Font = $fontBold
+$lblPresets = New-DarkLabel 'Presets' $col1X 280 44 26 $fontSmall ([System.Drawing.Color]::FromArgb(152, 162, 179))
 $grpDevice.Controls.Add($lblPresets)
 
 # Presets are loaded from presets.json (no built-in presets). The dropdown
 # applies the chosen preset; Save/Edit/Delete manage them.
 $cboPresets = New-Object System.Windows.Forms.ComboBox
 $cboPresets.DropDownStyle = 'DropDownList'
-$cboPresets.Location = New-Object System.Drawing.Point(72, 243)
-$cboPresets.Size = New-Object System.Drawing.Size(210, 22)
+$cboPresets.Location = New-Object System.Drawing.Point(58, 280)
+$cboPresets.Size = New-Object System.Drawing.Size(306, 26)
+Style-DarkInput $cboPresets 26
 $grpDevice.Controls.Add($cboPresets)
 $iconFont = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11)
 $btnSavePreset = New-Object System.Windows.Forms.Button
 $btnSavePreset.Text = [string][char]0xE74E
-$btnSavePreset.Font = $iconFont
 $btnSavePreset.AccessibleName = 'Save preset'
-$btnSavePreset.Location = New-Object System.Drawing.Point(290, 240)
-$btnSavePreset.Size = New-Object System.Drawing.Size(30, 28)
+$btnSavePreset.Location = New-Object System.Drawing.Point(370, 280)
+$btnSavePreset.Size = New-Object System.Drawing.Size(26, 26)
+Style-DarkButton $btnSavePreset 26 $true
+$btnSavePreset.Font = $iconFont
 $grpDevice.Controls.Add($btnSavePreset)
 $btnEditPresets = New-Object System.Windows.Forms.Button
 $btnEditPresets.Text = [string][char]0xE70F
-$btnEditPresets.Font = $iconFont
 $btnEditPresets.AccessibleName = 'Edit preset'
-$btnEditPresets.Location = New-Object System.Drawing.Point(326, 240)
-$btnEditPresets.Size = New-Object System.Drawing.Size(30, 28)
+$btnEditPresets.Location = New-Object System.Drawing.Point(402, 280)
+$btnEditPresets.Size = New-Object System.Drawing.Size(26, 26)
+Style-DarkButton $btnEditPresets 26 $true
+$btnEditPresets.Font = $iconFont
 $grpDevice.Controls.Add($btnEditPresets)
 $btnDeletePreset = New-Object System.Windows.Forms.Button
 $btnDeletePreset.Text = [string][char]0xE711
-$btnDeletePreset.Font = $iconFont
-$btnDeletePreset.ForeColor = [System.Drawing.Color]::FromArgb(196, 43, 28)
 $btnDeletePreset.AccessibleName = 'Delete preset'
-$btnDeletePreset.Location = New-Object System.Drawing.Point(362, 240)
-$btnDeletePreset.Size = New-Object System.Drawing.Size(30, 28)
+$btnDeletePreset.Location = New-Object System.Drawing.Point(434, 280)
+$btnDeletePreset.Size = New-Object System.Drawing.Size(26, 26)
+Style-DarkButton $btnDeletePreset 26 $true
+$btnDeletePreset.Font = $iconFont
+$btnDeletePreset.ForeColor = [System.Drawing.Color]::FromArgb(239, 107, 90)
 $grpDevice.Controls.Add($btnDeletePreset)
 
 # --- Action bar -------------------------------------------------------------
 
 $btnConnect = New-Object System.Windows.Forms.Button
 $btnConnect.Text = 'Connect'
-$btnConnect.Font = $fontBig
-$btnConnect.Location = New-Object System.Drawing.Point(164, 308)
-$btnConnect.Size = New-Object System.Drawing.Size(168, 46)
-# Starts as a soft green (disconnected); Update-ConnectionUi switches to a brighter green + "Connected".
+$btnConnect.Location = New-Object System.Drawing.Point(172, 10)
+$btnConnect.Size = New-Object System.Drawing.Size(104, 28)
+Style-DarkButton $btnConnect 28
+$btnConnect.Font = $fontBold
 $btnConnect.BackColor = [System.Drawing.Color]::FromArgb(96, 150, 102)
 $btnConnect.ForeColor = [System.Drawing.Color]::White
-$btnConnect.FlatStyle = 'Flat'
+try { $btnConnect.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(122, 178, 130) } catch { }
 $form.Controls.Add($btnConnect)
 
 $btnStop = New-Object System.Windows.Forms.Button
 $btnStop.Text = 'Stop'
-$btnStop.Font = $fontBig
-$btnStop.Location = New-Object System.Drawing.Point(340, 308)
-$btnStop.Size = New-Object System.Drawing.Size(84, 46)
+$btnStop.Location = New-Object System.Drawing.Point(282, 10)
+$btnStop.Size = New-Object System.Drawing.Size(52, 28)
+Style-DarkButton $btnStop 28
 $btnStop.Enabled = $false
 $form.Controls.Add($btnStop)
 
 $btnScreen = New-Object System.Windows.Forms.Button
 $btnScreen.Text = 'Screen'
-$btnScreen.Location = New-Object System.Drawing.Point(432, 308)
-$btnScreen.Size = New-Object System.Drawing.Size(104, 46)
+$btnScreen.Location = New-Object System.Drawing.Point(340, 10)
+$btnScreen.Size = New-Object System.Drawing.Size(68, 28)
+Style-DarkButton $btnScreen 28
+$btnScreen.ForeColor = [System.Drawing.Color]::FromArgb(240, 165, 99)
+try { $btnScreen.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(138, 90, 51) } catch { }
 $form.Controls.Add($btnScreen)
-
-$btnPair = New-Object System.Windows.Forms.Button
-$btnPair.Text = 'Pair...'
-$btnPair.Location = New-Object System.Drawing.Point(198, 392)
-$btnPair.Size = New-Object System.Drawing.Size(100, 30)
-$form.Controls.Add($btnPair)
 
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = 'Idle'
 $lblStatus.AutoSize = $false
-$lblStatus.Location = New-Object System.Drawing.Point(662, 314)
-$lblStatus.Size = New-Object System.Drawing.Size(154, 34)
+$lblStatus.Location = New-Object System.Drawing.Point(416, 10)
+$lblStatus.Size = New-Object System.Drawing.Size(116, 28)
 $lblStatus.TextAlign = 'MiddleLeft'
-$lblStatus.Font = $fontBold
+$lblStatus.Font = $fontSmall
+$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(174, 183, 198)
+$lblStatus.BackColor = [System.Drawing.Color]::Transparent
 $form.Controls.Add($lblStatus)
 
 $btnClear = New-Object System.Windows.Forms.Button
 $btnClear.Text = 'Clear log'
-$btnClear.Location = New-Object System.Drawing.Point(822, 316)
-$btnClear.Size = New-Object System.Drawing.Size(76, 30)
+$btnClear.Location = New-Object System.Drawing.Point(580, 11)
+$btnClear.Size = New-Object System.Drawing.Size(64, 26)
+Style-DarkButton $btnClear 26
+$btnClear.BackColor = [System.Drawing.Color]::FromArgb(31, 34, 40)
+$btnClear.ForeColor = [System.Drawing.Color]::FromArgb(174, 183, 198)
+try { $btnClear.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(52, 59, 71) } catch { }
 $form.Controls.Add($btnClear)
 
-# --- Options ----------------------------------------------------------------
+# --- Options / settings load ------------------------------------------------
 
 Load-Settings
 [void](Initialize-Tooling)
-$chkFastKeys = New-Object System.Windows.Forms.CheckBox
-$chkFastKeys.Text = 'Fast Remote'
-$chkFastKeys.AutoSize = $false
-$chkFastKeys.Size = New-Object System.Drawing.Size(107, 22)
-$chkFastKeys.Location = New-Object System.Drawing.Point(791, 350)
 $chkFastKeys.Checked = [bool]$script:FastKeys
+$chkStayConnected.Checked = [bool]$script:StayConnected
 $chkFastKeys.Add_CheckedChanged({
     $script:FastKeys = [bool]$chkFastKeys.Checked
     Save-Settings
@@ -1236,36 +1474,19 @@ $chkFastKeys.Add_CheckedChanged({
         try { $script:RemoteView.FastKeys = [bool]$script:FastKeys } catch { }
     }
 })
-$form.Controls.Add($chkFastKeys)
+$chkStayConnected.Add_CheckedChanged({
+    $script:StayConnected = [bool]$chkStayConnected.Checked
+    Save-Settings
+})
 
-# The details live in a tooltip on hover so the main window stays compact.
+# The details live in tooltips on hover so the main window stays compact.
 $script:FastTip = New-Object System.Windows.Forms.ToolTip
 $script:FastTip.InitialDelay = 250
 $script:FastTip.AutoPopDelay = 15000
 $script:FastTip.ReshowDelay = 100
 $script:FastTip.ShowAlways = $true
 $script:FastTip.SetToolTip($chkFastKeys, 'Uses a tiny key helper pushed to /data/local/tmp while the Remote is open; stopped and deleted when it closes. Uncheck for standard ADB keys.')
-
-$chkStayConnected = New-Object System.Windows.Forms.CheckBox
-$chkStayConnected.Text = 'Stay connected'
-$chkStayConnected.AutoSize = $false
-$chkStayConnected.Size = New-Object System.Drawing.Size(107, 22)
-$chkStayConnected.Location = New-Object System.Drawing.Point(791, 373)
-$chkStayConnected.Checked = [bool]$script:StayConnected
-$chkStayConnected.Add_CheckedChanged({
-    $script:StayConnected = [bool]$chkStayConnected.Checked
-    Save-Settings
-})
-$form.Controls.Add($chkStayConnected)
-# Both checkboxes and the tools button share the same right-aligned column (x=791..898).
 $script:FastTip.SetToolTip($chkStayConnected, 'Keep the ADB connection open when you close ADB Remote so the next launch is instant. Uncheck to disconnect ADB when the app closes.')
-
-$btnTools = New-Object System.Windows.Forms.Button
-$btnTools.Text = 'ADB + scrcpy...'
-# Compact button tucked underneath the two option checkboxes, right-aligned with them.
-$btnTools.Location = New-Object System.Drawing.Point(791, 397)
-$btnTools.Size = New-Object System.Drawing.Size(107, 24)
-$form.Controls.Add($btnTools)
 $script:FastTip.SetToolTip($btnTools, 'View, install, or reinstall the ADB and scrcpy tools used by ADB Remote.')
 $script:FastTip.SetToolTip($btnDefaultSize, 'Return the Remote window to its default size (244x392).')
 $script:FastTip.SetToolTip($btnConnect, 'When a viewing window is open and the device settings have changed, this becomes Apply settings: click it to close and reopen the viewing window with the current settings.')
@@ -1273,27 +1494,36 @@ $btnTools.Add_Click({ Show-ToolsDialog $false })
 
 # --- Log --------------------------------------------------------------------
 
-# The log starts collapsed unless it was left expanded last time; the button toggles it.
-$btnLogToggle = New-Object System.Windows.Forms.Button
-$btnLogToggle.Text = 'Show log'
-# Centered under the Connect button (Connect spans x=164..332, center 248).
-$btnLogToggle.Location = New-Object System.Drawing.Point(432, 392)
-$btnLogToggle.Size = New-Object System.Drawing.Size(100, 30)
-$form.Controls.Add($btnLogToggle)
-
-$grpLog = New-Object System.Windows.Forms.GroupBox
-$grpLog.Text = 'Log'
-$grpLog.Location = New-Object System.Drawing.Point(12, 444)
-$grpLog.Size = New-Object System.Drawing.Size(886, 208)
+$grpLog = New-Object System.Windows.Forms.Panel
+$grpLog.Location = New-Object System.Drawing.Point(12, 438)
+$grpLog.Size = New-Object System.Drawing.Size(632, 176)
+$grpLog.BackColor = [System.Drawing.Color]::FromArgb(36, 40, 48)
+$grpLog.Visible = $false
 $form.Controls.Add($grpLog)
+
+$lblLogTitle = New-DarkLabel 'LOG' 10 6 100 13 $fontSmallBold ([System.Drawing.Color]::FromArgb(127, 138, 155))
+$grpLog.Controls.Add($lblLogTitle)
+
+$script:LogBox = New-Object System.Windows.Forms.TextBox
+$script:LogBox.Multiline = $true
+$script:LogBox.ReadOnly = $true
+$script:LogBox.ScrollBars = 'Vertical'
+$script:LogBox.WordWrap = $false
+$script:LogBox.Location = New-Object System.Drawing.Point(10, 24)
+$script:LogBox.Size = New-Object System.Drawing.Size(612, 142)
+$script:LogBox.BackColor = [System.Drawing.Color]::FromArgb(20, 23, 28)
+$script:LogBox.ForeColor = [System.Drawing.Color]::FromArgb(207, 227, 255)
+$script:LogBox.BorderStyle = 'None'
+$script:LogBox.Font = $fontMono
+$grpLog.Controls.Add($script:LogBox)
 
 if ($script:LogExpanded) {
     $grpLog.Visible = $true
-    $form.ClientSize = New-Object System.Drawing.Size(910, 664)
+    $form.ClientSize = New-Object System.Drawing.Size($script:UiWidth, $script:UiExpandedH)
     $btnLogToggle.Text = 'Hide log'
 } else {
     $grpLog.Visible = $false
-    $form.ClientSize = New-Object System.Drawing.Size(910, 434)
+    $form.ClientSize = New-Object System.Drawing.Size($script:UiWidth, $script:UiCollapsedH)
     $btnLogToggle.Text = 'Show log'
 }
 
@@ -1301,29 +1531,17 @@ $btnLogToggle.Add_Click({
     $script:LogExpanded = -not $script:LogExpanded
     if ($script:LogExpanded) {
         $grpLog.Visible = $true
-        $form.ClientSize = New-Object System.Drawing.Size(910, 664)
+        $form.ClientSize = New-Object System.Drawing.Size($script:UiWidth, $script:UiExpandedH)
         $btnLogToggle.Text = 'Hide log'
         $script:LogBox.SelectionStart = $script:LogBox.TextLength
         $script:LogBox.ScrollToCaret()
     } else {
         $grpLog.Visible = $false
-        $form.ClientSize = New-Object System.Drawing.Size(910, 434)
+        $form.ClientSize = New-Object System.Drawing.Size($script:UiWidth, $script:UiCollapsedH)
         $btnLogToggle.Text = 'Show log'
     }
     Save-Settings
 })
-
-$script:LogBox = New-Object System.Windows.Forms.TextBox
-$script:LogBox.Multiline = $true
-$script:LogBox.ReadOnly = $true
-$script:LogBox.ScrollBars = 'Vertical'
-$script:LogBox.WordWrap = $false
-$script:LogBox.Location = New-Object System.Drawing.Point(10, 22)
-$script:LogBox.Size = New-Object System.Drawing.Size(866, 176)
-$script:LogBox.BackColor = [System.Drawing.Color]::FromArgb(17, 21, 28)
-$script:LogBox.ForeColor = [System.Drawing.Color]::FromArgb(207, 227, 255)
-$script:LogBox.Font = $fontMono
-$grpLog.Controls.Add($script:LogBox)
 
 # ---------------------------------------------------------------------------
 # Field <-> device data
@@ -1606,6 +1824,7 @@ function Update-ConnectButtonAppearance {
         $btnConnect.Text = 'Connect'
         $btnConnect.BackColor = [System.Drawing.Color]::FromArgb(96, 150, 102)
         $btnConnect.ForeColor = [System.Drawing.Color]::White
+        try { $btnConnect.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(122, 178, 130) } catch { }
         return
     }
     $pending = $false
@@ -1614,10 +1833,12 @@ function Update-ConnectButtonAppearance {
         $btnConnect.Text = 'Apply settings'
         $btnConnect.BackColor = [System.Drawing.Color]::FromArgb(217, 119, 47)
         $btnConnect.ForeColor = [System.Drawing.Color]::White
+        try { $btnConnect.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(240, 165, 99) } catch { }
     } else {
         $btnConnect.Text = 'Connected'
-        $btnConnect.BackColor = [System.Drawing.Color]::FromArgb(67, 160, 71)
+        $btnConnect.BackColor = [System.Drawing.Color]::FromArgb(47, 158, 110)
         $btnConnect.ForeColor = [System.Drawing.Color]::White
+        try { $btnConnect.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(63, 176, 124) } catch { }
     }
 }
 
@@ -2090,38 +2311,20 @@ $nudBuffer.Add_Validated({ try { Commit-NumericField $nudBuffer 0 5000 } catch {
 $txtBitrate.Add_Leave({ Sync-ActiveDeviceState })
 $txtExtra.Add_Leave({ Sync-ActiveDeviceState })
 
-# Connected device information box in the preset row area.
-# Three 16px rows (bold heading + two info lines) centered on the Delete button.
+# Connected device information box at the bottom of the device settings card.
 $grpConnectedInfo = New-Object System.Windows.Forms.Panel
 $grpConnectedInfo.BorderStyle = 'FixedSingle'
-$grpConnectedInfo.Location = New-Object System.Drawing.Point(398, 226)
-$grpConnectedInfo.Size = New-Object System.Drawing.Size(330, 56)
+$grpConnectedInfo.Location = New-Object System.Drawing.Point(12, 314)
+$grpConnectedInfo.Size = New-Object System.Drawing.Size(448, 56)
+$grpConnectedInfo.BackColor = [System.Drawing.Color]::FromArgb(27, 30, 36)
 $grpConnectedInfo.Visible = $false
 $grpDevice.Controls.Add($grpConnectedInfo)
-$lblInfoHeader = New-Object System.Windows.Forms.Label
-$lblInfoHeader.Text = 'Connected Device Info:'
-$lblInfoHeader.AutoSize = $false
-$lblInfoHeader.Location = New-Object System.Drawing.Point(5, 4)
-$lblInfoHeader.Size = New-Object System.Drawing.Size(318, 16)
-$lblInfoHeader.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Bold)
-$lblInfoHeader.ForeColor = [System.Drawing.Color]::DimGray
+$lblInfoHeader = New-DarkLabel 'Connected Device Info:' 5 4 436 16 $fontSmallBold ([System.Drawing.Color]::FromArgb(238, 241, 246))
 $grpConnectedInfo.Controls.Add($lblInfoHeader)
-$lblInfo1 = New-Object System.Windows.Forms.Label
-$lblInfo1.Text = ''
-$lblInfo1.AutoSize = $false
-$lblInfo1.Location = New-Object System.Drawing.Point(5, 20)
-$lblInfo1.Size = New-Object System.Drawing.Size(318, 16)
-$lblInfo1.Font = New-Object System.Drawing.Font('Segoe UI', 8)
-$lblInfo1.ForeColor = [System.Drawing.Color]::DimGray
+$lblInfo1 = New-DarkLabel '' 5 20 436 16 $fontSmall ([System.Drawing.Color]::FromArgb(174, 183, 198))
 $lblInfo1.AutoEllipsis = $true
 $grpConnectedInfo.Controls.Add($lblInfo1)
-$lblInfo2 = New-Object System.Windows.Forms.Label
-$lblInfo2.Text = ''
-$lblInfo2.AutoSize = $false
-$lblInfo2.Location = New-Object System.Drawing.Point(5, 36)
-$lblInfo2.Size = New-Object System.Drawing.Size(318, 16)
-$lblInfo2.Font = New-Object System.Drawing.Font('Segoe UI', 8)
-$lblInfo2.ForeColor = [System.Drawing.Color]::DimGray
+$lblInfo2 = New-DarkLabel '' 5 36 436 16 $fontSmall ([System.Drawing.Color]::FromArgb(174, 183, 198))
 $lblInfo2.AutoEllipsis = $true
 $grpConnectedInfo.Controls.Add($lblInfo2)
 
@@ -4762,6 +4965,7 @@ function Update-ConnectionUi {
             }
         }
         Update-DeviceInfoLabel
+        try { if ($lstDevices -and -not $lstDevices.IsDisposed) { $lstDevices.Invalidate() } } catch { }
     } catch { }
 }
 
@@ -5048,6 +5252,7 @@ $script:ForegroundTracker.Start()
 # hidden (never shown) and appears only via the Remote's bottom-center button.
 # TOOLBOX_SNAPSHOT (automated layout checks) still shows the toolbox directly.
 $form.Add_Shown({
+    try { [DarkTitleBar]::Apply($form.Handle) } catch { }
     if ($env:TOOLBOX_SNAPSHOT) {
         try {
             [void][ToolboxNative]::ShowWindow($form.Handle, 5)

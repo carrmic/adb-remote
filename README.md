@@ -2,7 +2,7 @@
 
 A Windows desktop remote control and screen-mirroring front end for Android devices, built with PowerShell WinForms and powered by `adb` and `scrcpy`.
 
-**Version 1.1.9**
+**Version 1.2.0**
 
 ## Screenshots
 
@@ -14,6 +14,7 @@ A Windows desktop remote control and screen-mirroring front end for Android devi
 
 - Compact, resizable, always-on-top handheld remote: D-pad, OK, Back, Home (double-press for recent apps), Menu, volume rocker with press-and-hold repeat, media controls, status LED, and On top toggle. Opens at 244x392, can be resized down to 180x288, remembers its size/position, and can be reset with the small **Default size** button in settings or **Default size (244x392)** by right-clicking the remote.
 - Screen mirroring via `scrcpy` with per-device video codec, max size, FPS, bitrate, audio mode, audio buffer, weak-link mode, and extra args.
+- Compact dark graphite settings window with a sidebar device list and options, two-column device form, iconized preset buttons, Connected Device Info box, and an expandable full-width log below it.
 - Per-device presets with a locked `(default)` preset, automatic apply on device switch/connect, and unsaved-settings detection.
 - Multiple devices at once: each device keeps its own ADB connection and viewing session.
 - Wireless debugging support: Pair and Find port helpers for Android 11+ TLS/mDNS debugging, plus direct `IP:port` connections.
