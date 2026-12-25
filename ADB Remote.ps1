@@ -2994,6 +2994,12 @@ public class RemoteView : Control {
     private string hover = null;
     private string pressed = null;
     private int lastHomeClick = 0;
+    private System.Windows.Forms.Timer holdTimer = null;
+    private string holdId = null;
+    private int holdRepeatCount = 0;
+    private const int HoldDelayMs = 450;
+    private const int HoldIntervalMs = 130;
+    private const int HoldMaxRepeats = 100;
 
     private Color Graphite = Color.FromArgb(31, 34, 40);
     private Color BodyBorder = Color.FromArgb(58, 64, 75);
@@ -4164,8 +4170,38 @@ public class RemoteView : Control {
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); UpdateWindowRegion(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); UpdateWindowRegion(); Invalidate(); }
 
+    private void StartVolumeHold(string id) {
+        StopVolumeHold();
+        holdId = id;
+        holdRepeatCount = 0;
+        if (holdTimer == null) {
+            holdTimer = new System.Windows.Forms.Timer();
+            holdTimer.Tick += delegate { OnHoldTick(); };
+        }
+        holdTimer.Interval = HoldDelayMs;
+        holdTimer.Start();
+        Perform(id);
+    }
+
+    private void OnHoldTick() {
+        if (holdId == null) { StopVolumeHold(); return; }
+        if (!connected || pressed != holdId) { StopVolumeHold(); return; }
+        if (holdRepeatCount >= HoldMaxRepeats) { StopVolumeHold(); return; }
+        holdRepeatCount++;
+        holdTimer.Interval = HoldIntervalMs;
+        Perform(holdId);
+    }
+
+    private void StopVolumeHold() {
+        if (holdTimer != null) holdTimer.Stop();
+        holdId = null;
+        holdRepeatCount = 0;
+    }
+
     protected override void Dispose(bool disposing) {
         if (disposing) {
+            try { StopVolumeHold(); } catch { }
+            if (holdTimer != null) { try { holdTimer.Dispose(); } catch { } holdTimer = null; }
             lock (keyLock) { disposed = true; pending.Clear(); }
             try { StopConnectionWatch(); } catch { }
             try { StopHelper(true, false); } catch { }
@@ -4267,24 +4303,30 @@ public class RemoteView : Control {
         hover = id;
         Capture = true;
         Invalidate();
+        if (id == "volup" || id == "voldown") StartVolumeHold(id);
     }
 
     protected override void OnMouseUp(MouseEventArgs e) {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left || pressed == null) return;
         string was = pressed;
+        bool wasVolume = (was == "volup" || was == "voldown");
+        if (wasVolume) StopVolumeHold();
         pressed = null;
         Capture = false;
         string id = HitTest(new PointF(e.X, e.Y));
         hover = id;
         Cursor = id != null ? Cursors.Hand : Cursors.Default;
         Invalidate();
-        if (id == was) Perform(was);
+        if (!wasVolume && id == was) Perform(was);
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e) {
         base.OnMouseCaptureChanged(e);
-        if (!Capture && pressed != null) { pressed = null; Invalidate(); }
+        if (!Capture) {
+            StopVolumeHold();
+            if (pressed != null) { pressed = null; Invalidate(); }
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e) {
