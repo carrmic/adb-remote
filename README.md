@@ -4,6 +4,12 @@ A Windows desktop remote control and screen-mirroring front end for Android devi
 
 **Version 1.0.0**
 
+## Screenshots
+
+![ADB Remote handheld remote](docs/remote.png)
+
+![ADB Remote settings window](docs/settings.png)
+
 ## Features
 
 - Compact, resizable, always-on-top handheld remote: D-pad, OK, Back, Home (double-press for recent apps), Menu, volume rocker, media controls, status LED, and On top toggle.
