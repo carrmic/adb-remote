@@ -45,6 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
+$script:AppVersion = '1.0.0'
 $script:RemoteW    = 0
 $script:RemoteH    = 0
 $script:RemoteX    = $null
@@ -959,7 +960,7 @@ $fontBig   = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.Font
 $fontMono  = New-Object System.Drawing.Font('Consolas', 9)
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'ADB Remote'
+$form.Text = "ADB Remote $($script:AppVersion)"
 $form.ClientSize = New-Object System.Drawing.Size(910, 434)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
