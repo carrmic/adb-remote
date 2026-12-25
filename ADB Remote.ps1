@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.2.1'
+$script:AppVersion = '1.2.2'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1255,7 +1255,7 @@ $form.Controls.Add($lblList)
 
 $lstDevices = New-Object System.Windows.Forms.ListBox
 $lstDevices.Location = New-Object System.Drawing.Point(12, 28)
-$lstDevices.Size = New-Object System.Drawing.Size(150, 172)
+$lstDevices.Size = New-Object System.Drawing.Size(150, 204)
 $lstDevices.Font = $fontUI
 $lstDevices.IntegralHeight = $false
 $lstDevices.HorizontalScrollbar = $false
@@ -1300,27 +1300,27 @@ $form.Controls.Add($lstDevices)
 
 $btnAdd = New-Object System.Windows.Forms.Button
 $btnAdd.Text = 'Add device'
-$btnAdd.Location = New-Object System.Drawing.Point(12, 204)
+$btnAdd.Location = New-Object System.Drawing.Point(12, 236)
 $btnAdd.Size = New-Object System.Drawing.Size(84, 26)
 Style-DarkButton $btnAdd
 $form.Controls.Add($btnAdd)
 
 $btnRemove = New-Object System.Windows.Forms.Button
 $btnRemove.Text = 'Remove'
-$btnRemove.Location = New-Object System.Drawing.Point(102, 204)
+$btnRemove.Location = New-Object System.Drawing.Point(102, 236)
 $btnRemove.Size = New-Object System.Drawing.Size(60, 26)
 Style-DarkButton $btnRemove
 $form.Controls.Add($btnRemove)
 
 $btnPair = New-Object System.Windows.Forms.Button
 $btnPair.Text = 'Pair...'
-$btnPair.Location = New-Object System.Drawing.Point(12, 236)
+$btnPair.Location = New-Object System.Drawing.Point(12, 268)
 $btnPair.Size = New-Object System.Drawing.Size(150, 26)
 Style-DarkButton $btnPair
 $form.Controls.Add($btnPair)
 
 $sep1 = New-Object System.Windows.Forms.Panel
-$sep1.Location = New-Object System.Drawing.Point(12, 270)
+$sep1.Location = New-Object System.Drawing.Point(12, 302)
 $sep1.Size = New-Object System.Drawing.Size(150, 1)
 $sep1.BackColor = [System.Drawing.Color]::FromArgb(46, 52, 64)
 $form.Controls.Add($sep1)
@@ -1329,7 +1329,7 @@ $chkFastKeys = New-Object DarkCheckBox
 $chkFastKeys.Text = 'Fast Remote'
 $chkFastKeys.AutoSize = $false
 $chkFastKeys.Size = New-Object System.Drawing.Size(146, 18)
-$chkFastKeys.Location = New-Object System.Drawing.Point(12, 278)
+$chkFastKeys.Location = New-Object System.Drawing.Point(12, 310)
 $chkFastKeys.Checked = [bool]$script:FastKeys
 Style-DarkCheck $chkFastKeys
 $form.Controls.Add($chkFastKeys)
@@ -1338,22 +1338,23 @@ $chkStayConnected = New-Object DarkCheckBox
 $chkStayConnected.Text = 'Stay connected'
 $chkStayConnected.AutoSize = $false
 $chkStayConnected.Size = New-Object System.Drawing.Size(146, 18)
-$chkStayConnected.Location = New-Object System.Drawing.Point(12, 300)
+$chkStayConnected.Location = New-Object System.Drawing.Point(12, 332)
 $chkStayConnected.Checked = [bool]$script:StayConnected
 Style-DarkCheck $chkStayConnected
 $form.Controls.Add($chkStayConnected)
 
 $sep2 = New-Object System.Windows.Forms.Panel
-$sep2.Location = New-Object System.Drawing.Point(12, 326)
+$sep2.Location = New-Object System.Drawing.Point(12, 358)
 $sep2.Size = New-Object System.Drawing.Size(150, 1)
 $sep2.BackColor = [System.Drawing.Color]::FromArgb(46, 52, 64)
 $form.Controls.Add($sep2)
 
 $btnDefaultSize = New-Object System.Windows.Forms.Button
 $btnDefaultSize.Text = 'Default size'
-$btnDefaultSize.Location = New-Object System.Drawing.Point(12, 334)
-$btnDefaultSize.Size = New-Object System.Drawing.Size(150, 26)
+$btnDefaultSize.Location = New-Object System.Drawing.Point(568, 11)
+$btnDefaultSize.Size = New-Object System.Drawing.Size(76, 26)
 Style-DarkButton $btnDefaultSize
+$btnDefaultSize.Font = $fontSmall
 $btnDefaultSize.Add_Click({ Reset-RemoteSize })
 $form.Controls.Add($btnDefaultSize)
 
@@ -1367,7 +1368,7 @@ $form.Controls.Add($btnTools)
 $btnLogToggle = New-Object System.Windows.Forms.Button
 $btnLogToggle.Text = 'Show log'
 $btnLogToggle.Location = New-Object System.Drawing.Point(12, 400)
-$btnLogToggle.Size = New-Object System.Drawing.Size(150, 26)
+$btnLogToggle.Size = New-Object System.Drawing.Size(72, 26)
 Style-DarkButton $btnLogToggle
 $btnLogToggle.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(138, 90, 51)
 $btnLogToggle.ForeColor = [System.Drawing.Color]::FromArgb(240, 165, 99)
@@ -1561,12 +1562,10 @@ $form.Controls.Add($lblStatus)
 
 $btnClear = New-Object System.Windows.Forms.Button
 $btnClear.Text = 'Clear log'
-$btnClear.Location = New-Object System.Drawing.Point(580, 11)
-$btnClear.Size = New-Object System.Drawing.Size(64, 26)
+$btnClear.Location = New-Object System.Drawing.Point(90, 400)
+$btnClear.Size = New-Object System.Drawing.Size(72, 26)
 Style-DarkButton $btnClear 26
-$btnClear.BackColor = [System.Drawing.Color]::FromArgb(31, 34, 40)
-$btnClear.ForeColor = [System.Drawing.Color]::FromArgb(174, 183, 198)
-try { $btnClear.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(52, 59, 71) } catch { }
+$btnClear.Font = $fontSmall
 $form.Controls.Add($btnClear)
 
 # --- Options / settings load ------------------------------------------------
