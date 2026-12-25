@@ -2,7 +2,7 @@
 
 A Windows desktop remote control and screen-mirroring front end for Android devices, built with PowerShell WinForms and powered by `adb` and `scrcpy`.
 
-**Version 1.1.0**
+**Version 1.1.1**
 
 ## Screenshots
 

@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.0'
+$script:AppVersion = '1.1.1'
 $script:RemoteW    = 0
 $script:RemoteH    = 0
 $script:RemoteX    = $null
@@ -2802,6 +2802,9 @@ public class ResizableNoneForm : Form {
         get {
             CreateParams cp = base.CreateParams;
             cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
+            // Advertise minimize capability so clicking the taskbar button
+            // minimizes the borderless Remote window like a normal app.
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX
             return cp;
         }
     }
