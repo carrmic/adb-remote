@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.4'
+$script:AppVersion = '1.1.5'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1009,7 +1009,7 @@ $form.Controls.Add($btnRemove)
 
 $btnDefaultSize = New-Object System.Windows.Forms.Button
 $btnDefaultSize.Text = 'Default size'
-$btnDefaultSize.Location = New-Object System.Drawing.Point(316, 395)
+$btnDefaultSize.Location = New-Object System.Drawing.Point(695, 397)
 $btnDefaultSize.Size = New-Object System.Drawing.Size(90, 24)
 $btnDefaultSize.Font = $fontUI
 $btnDefaultSize.Add_Click({ Reset-RemoteSize })
@@ -1145,22 +1145,30 @@ $grpDevice.Controls.Add($lblPresets)
 $cboPresets = New-Object System.Windows.Forms.ComboBox
 $cboPresets.DropDownStyle = 'DropDownList'
 $cboPresets.Location = New-Object System.Drawing.Point(86, 243)
-$cboPresets.Size = New-Object System.Drawing.Size(360, 22)
+$cboPresets.Size = New-Object System.Drawing.Size(210, 22)
 $grpDevice.Controls.Add($cboPresets)
+$iconFont = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11)
 $btnSavePreset = New-Object System.Windows.Forms.Button
-$btnSavePreset.Text = 'Save...'
-$btnSavePreset.Location = New-Object System.Drawing.Point(454, 240)
-$btnSavePreset.Size = New-Object System.Drawing.Size(64, 28)
+$btnSavePreset.Text = [string][char]0xE8B7
+$btnSavePreset.Font = $iconFont
+$btnSavePreset.AccessibleName = 'Save preset'
+$btnSavePreset.Location = New-Object System.Drawing.Point(304, 240)
+$btnSavePreset.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnSavePreset)
 $btnEditPresets = New-Object System.Windows.Forms.Button
-$btnEditPresets.Text = 'Edit...'
-$btnEditPresets.Location = New-Object System.Drawing.Point(524, 240)
-$btnEditPresets.Size = New-Object System.Drawing.Size(64, 28)
+$btnEditPresets.Text = [string][char]0xE70F
+$btnEditPresets.Font = $iconFont
+$btnEditPresets.AccessibleName = 'Edit preset'
+$btnEditPresets.Location = New-Object System.Drawing.Point(340, 240)
+$btnEditPresets.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnEditPresets)
 $btnDeletePreset = New-Object System.Windows.Forms.Button
-$btnDeletePreset.Text = 'Delete'
-$btnDeletePreset.Location = New-Object System.Drawing.Point(594, 240)
-$btnDeletePreset.Size = New-Object System.Drawing.Size(64, 28)
+$btnDeletePreset.Text = [string][char]0xE711
+$btnDeletePreset.Font = $iconFont
+$btnDeletePreset.ForeColor = [System.Drawing.Color]::FromArgb(196, 43, 28)
+$btnDeletePreset.AccessibleName = 'Delete preset'
+$btnDeletePreset.Location = New-Object System.Drawing.Point(376, 240)
+$btnDeletePreset.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnDeletePreset)
 
 # --- Action bar -------------------------------------------------------------
@@ -1302,7 +1310,6 @@ $btnLogToggle.Add_Click({
         $form.ClientSize = New-Object System.Drawing.Size(910, 434)
         $btnLogToggle.Text = 'Show log'
     }
-    Position-ConnectionInfoLabels
     Save-Settings
 })
 
@@ -2087,23 +2094,23 @@ $txtExtra.Add_Leave({ Sync-ActiveDeviceState })
 $lblInfo1 = New-Object System.Windows.Forms.Label
 $lblInfo1.Text = ''
 $lblInfo1.AutoSize = $false
-$lblInfo1.Location = New-Object System.Drawing.Point(432, 372)
-$lblInfo1.Size = New-Object System.Drawing.Size(350, 16)
+$lblInfo1.Location = New-Object System.Drawing.Point(412, 239)
+$lblInfo1.Size = New-Object System.Drawing.Size(312, 16)
 $lblInfo1.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo1.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo1.AutoEllipsis = $true
 $lblInfo1.Visible = $false
-$form.Controls.Add($lblInfo1)
+$grpDevice.Controls.Add($lblInfo1)
 $lblInfo2 = New-Object System.Windows.Forms.Label
 $lblInfo2.Text = ''
 $lblInfo2.AutoSize = $false
-$lblInfo2.Location = New-Object System.Drawing.Point(432, 388)
-$lblInfo2.Size = New-Object System.Drawing.Size(350, 16)
+$lblInfo2.Location = New-Object System.Drawing.Point(412, 255)
+$lblInfo2.Size = New-Object System.Drawing.Size(312, 16)
 $lblInfo2.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo2.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo2.AutoEllipsis = $true
 $lblInfo2.Visible = $false
-$form.Controls.Add($lblInfo2)
+$grpDevice.Controls.Add($lblInfo2)
 
 $form.Add_Deactivate({
     try {
@@ -4574,19 +4581,6 @@ function Get-AspectRatioText {
     return "$([int]($W / $a)):$([int]($H / $a))"
 }
 
-function Position-ConnectionInfoLabels {
-    if (-not $lblInfo1 -or $lblInfo1.IsDisposed -or -not $form) { return }
-    # Center the two-line block on the Hide/Show log button row so it lines up with it.
-    $centerY = 407
-    if ($btnLogToggle -and -not $btnLogToggle.IsDisposed) {
-        $centerY = [int]$btnLogToggle.Top + [int]($btnLogToggle.Height / 2)
-    }
-    $y = $centerY - 16
-    $y2 = $y + 16
-    $lblInfo1.Location = New-Object System.Drawing.Point(432, $y)
-    $lblInfo2.Location = New-Object System.Drawing.Point(432, $y2)
-}
-
 function Update-DeviceInfoLabel {
     if (-not $lblInfo1 -or $lblInfo1.IsDisposed) { return }
     if (-not $script:UiConnected -or $script:CurrentIndex -lt 0 -or $script:CurrentIndex -ge $script:Devices.Count) {
@@ -5043,7 +5037,6 @@ $script:ForegroundTracker.Start()
 # hidden (never shown) and appears only via the Remote's bottom-center button.
 # TOOLBOX_SNAPSHOT (automated layout checks) still shows the toolbox directly.
 $form.Add_Shown({
-    try { Position-ConnectionInfoLabels } catch { }
     if ($env:TOOLBOX_SNAPSHOT) {
         try {
             [void][ToolboxNative]::ShowWindow($form.Handle, 5)
