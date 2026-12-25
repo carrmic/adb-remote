@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.7'
+$script:AppVersion = '1.1.8'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1200,8 +1200,8 @@ $form.Controls.Add($btnScreen)
 
 $btnPair = New-Object System.Windows.Forms.Button
 $btnPair.Text = 'Pair...'
-$btnPair.Location = New-Object System.Drawing.Point(544, 308)
-$btnPair.Size = New-Object System.Drawing.Size(110, 46)
+$btnPair.Location = New-Object System.Drawing.Point(198, 392)
+$btnPair.Size = New-Object System.Drawing.Size(100, 30)
 $form.Controls.Add($btnPair)
 
 $lblStatus = New-Object System.Windows.Forms.Label
@@ -1277,7 +1277,7 @@ $btnTools.Add_Click({ Show-ToolsDialog $false })
 $btnLogToggle = New-Object System.Windows.Forms.Button
 $btnLogToggle.Text = 'Show log'
 # Centered under the Connect button (Connect spans x=164..332, center 248).
-$btnLogToggle.Location = New-Object System.Drawing.Point(198, 392)
+$btnLogToggle.Location = New-Object System.Drawing.Point(432, 392)
 $btnLogToggle.Size = New-Object System.Drawing.Size(100, 30)
 $form.Controls.Add($btnLogToggle)
 
@@ -2091,18 +2091,25 @@ $txtBitrate.Add_Leave({ Sync-ActiveDeviceState })
 $txtExtra.Add_Leave({ Sync-ActiveDeviceState })
 
 # Connected device information box in the preset row area.
-$grpConnectedInfo = New-Object System.Windows.Forms.GroupBox
-$grpConnectedInfo.Text = 'Connected Device Info'
-$grpConnectedInfo.Location = New-Object System.Drawing.Point(410, 227)
-$grpConnectedInfo.Size = New-Object System.Drawing.Size(318, 57)
-$grpConnectedInfo.Font = New-Object System.Drawing.Font('Segoe UI', 8)
-$grpConnectedInfo.ForeColor = [System.Drawing.Color]::DimGray
+# Three 16px rows (bold heading + two info lines) centered on the Delete button.
+$grpConnectedInfo = New-Object System.Windows.Forms.Panel
+$grpConnectedInfo.BorderStyle = 'FixedSingle'
+$grpConnectedInfo.Location = New-Object System.Drawing.Point(410, 226)
+$grpConnectedInfo.Size = New-Object System.Drawing.Size(318, 56)
 $grpConnectedInfo.Visible = $false
 $grpDevice.Controls.Add($grpConnectedInfo)
+$lblInfoHeader = New-Object System.Windows.Forms.Label
+$lblInfoHeader.Text = 'Connected Device Info'
+$lblInfoHeader.AutoSize = $false
+$lblInfoHeader.Location = New-Object System.Drawing.Point(5, 4)
+$lblInfoHeader.Size = New-Object System.Drawing.Size(306, 16)
+$lblInfoHeader.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Bold)
+$lblInfoHeader.ForeColor = [System.Drawing.Color]::DimGray
+$grpConnectedInfo.Controls.Add($lblInfoHeader)
 $lblInfo1 = New-Object System.Windows.Forms.Label
 $lblInfo1.Text = ''
 $lblInfo1.AutoSize = $false
-$lblInfo1.Location = New-Object System.Drawing.Point(6, 15)
+$lblInfo1.Location = New-Object System.Drawing.Point(5, 20)
 $lblInfo1.Size = New-Object System.Drawing.Size(306, 16)
 $lblInfo1.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo1.ForeColor = [System.Drawing.Color]::DimGray
@@ -2111,7 +2118,7 @@ $grpConnectedInfo.Controls.Add($lblInfo1)
 $lblInfo2 = New-Object System.Windows.Forms.Label
 $lblInfo2.Text = ''
 $lblInfo2.AutoSize = $false
-$lblInfo2.Location = New-Object System.Drawing.Point(6, 31)
+$lblInfo2.Location = New-Object System.Drawing.Point(5, 36)
 $lblInfo2.Size = New-Object System.Drawing.Size(306, 16)
 $lblInfo2.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo2.ForeColor = [System.Drawing.Color]::DimGray
