@@ -45,7 +45,11 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.3'
+$script:AppVersion = '1.1.4'
+$script:RemoteDefaultW = 244
+$script:RemoteDefaultH = 392
+$script:RemoteMinW     = 180
+$script:RemoteMinH     = 288
 $script:RemoteW    = 0
 $script:RemoteH    = 0
 $script:RemoteX    = $null
@@ -1003,6 +1007,14 @@ $btnRemove.Location = New-Object System.Drawing.Point(92, 392)
 $btnRemove.Size = New-Object System.Drawing.Size(60, 30)
 $form.Controls.Add($btnRemove)
 
+$btnDefaultSize = New-Object System.Windows.Forms.Button
+$btnDefaultSize.Text = 'Default size'
+$btnDefaultSize.Location = New-Object System.Drawing.Point(316, 395)
+$btnDefaultSize.Size = New-Object System.Drawing.Size(90, 24)
+$btnDefaultSize.Font = $fontUI
+$btnDefaultSize.Add_Click({ Reset-RemoteSize })
+$form.Controls.Add($btnDefaultSize)
+
 # --- Right: device settings -------------------------------------------------
 
 $grpDevice = New-Object System.Windows.Forms.GroupBox
@@ -1247,6 +1259,7 @@ $btnTools.Location = New-Object System.Drawing.Point(791, 397)
 $btnTools.Size = New-Object System.Drawing.Size(107, 24)
 $form.Controls.Add($btnTools)
 $script:FastTip.SetToolTip($btnTools, 'View, install, or reinstall the ADB and scrcpy tools used by ADB Remote.')
+$script:FastTip.SetToolTip($btnDefaultSize, 'Return the Remote window to its default size (244x392).')
 $script:FastTip.SetToolTip($btnConnect, 'When a viewing window is open and the device settings have changed, this becomes Apply settings: click it to close and reopen the viewing window with the current settings.')
 $btnTools.Add_Click({ Show-ToolsDialog $false })
 
@@ -4791,6 +4804,25 @@ function Remember-RemoteGeometry {
     } catch { }
 }
 
+function Reset-RemoteSize {
+    try {
+        $rf = $script:RemoteForm
+        if (-not $rf -or $rf.IsDisposed) { return }
+        if ($rf.WindowState -eq 'Minimized') { $rf.WindowState = 'Normal' }
+        $w = [int]$script:RemoteDefaultW; $h = [int]$script:RemoteDefaultH
+        $wa = [System.Windows.Forms.Screen]::FromControl($rf).WorkingArea
+        $nx = $rf.Left; $ny = $rf.Top
+        if ($nx + $w -gt $wa.Right) { $nx = [Math]::Max($wa.Left, $wa.Right - $w) }
+        if ($ny + $h -gt $wa.Bottom) { $ny = [Math]::Max($wa.Top, $wa.Bottom - $h) }
+        if ($nx -lt $wa.Left) { $nx = $wa.Left }
+        if ($ny -lt $wa.Top) { $ny = $wa.Top }
+        $rf.Location = New-Object System.Drawing.Point($nx, $ny)
+        $rf.ClientSize = New-Object System.Drawing.Size($w, $h)
+        Remember-RemoteGeometry
+        Save-Settings
+    } catch { }
+}
+
 function Show-RemoteWindow {
     if ($script:RemoteForm -and -not $script:RemoteForm.IsDisposed) {
         if ($script:RemoteForm.WindowState -eq 'Minimized') { $script:RemoteForm.WindowState = 'Normal' }
@@ -4808,9 +4840,9 @@ function Show-RemoteWindow {
         $title = 'ADB Remote - ' + $devName
     }
     $rf.Text = $title
-    # Restore the last size if saved; otherwise open at the minimum size.
-    $minW = 180; $minH = 288
-    $startW = $minW; $startH = $minH
+    # Restore the last size if saved; otherwise open at the default size.
+    $minW = [int]$script:RemoteMinW; $minH = [int]$script:RemoteMinH
+    $startW = [int]$script:RemoteDefaultW; $startH = [int]$script:RemoteDefaultH
     $maxW = 0; $maxH = 0
     foreach ($scr in [System.Windows.Forms.Screen]::AllScreens) {
         if ($scr.WorkingArea.Width -gt $maxW) { $maxW = $scr.WorkingArea.Width }
@@ -4892,6 +4924,14 @@ function Show-RemoteWindow {
     $view.OnConnectionChanged = { param($c) Update-ConnectionUi ([bool]$c) }
     $rf.Controls.Add($view)
 
+    $remoteMenu = New-Object System.Windows.Forms.ContextMenuStrip
+    $miDefaultSize = New-Object System.Windows.Forms.ToolStripMenuItem
+    $miDefaultSize.Text = "Default size ($($script:RemoteDefaultW)x$($script:RemoteDefaultH))"
+    $miDefaultSize.Add_Click({ Reset-RemoteSize })
+    [void]$remoteMenu.Items.Add($miDefaultSize)
+    $rf.ContextMenuStrip = $remoteMenu
+    $view.ContextMenuStrip = $remoteMenu
+
     $script:RemoteForm = $rf
     $script:RemoteView = $view
     $rf.Add_Shown({
@@ -4918,6 +4958,9 @@ function Show-RemoteWindow {
         try {
             if ($script:RemoteView -and -not $script:RemoteView.IsDisposed) { $script:RemoteView.StartHelper() }
         } catch { }
+    })
+    $rf.Add_ResizeEnd({
+        try { Remember-RemoteGeometry; Save-Settings } catch { }
     })
     $rf.Add_FormClosing({
         try { Remember-RemoteGeometry } catch { }
