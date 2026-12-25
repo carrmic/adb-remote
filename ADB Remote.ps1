@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.1'
+$script:AppVersion = '1.1.2'
 $script:RemoteW    = 0
 $script:RemoteH    = 0
 $script:RemoteX    = $null
@@ -2914,14 +2914,9 @@ public class RemoteView : Control {
     public Action<bool> OnConnectionChanged;
     private bool dropdownOpen = false;
     private int dropdownHover = -1;
-    private volatile string mediaState = "unknown";
     private volatile int shieldMenuOption = 0;
     private volatile string shieldMenuPkg = "";
     private int menuCfgTick = 0;
-    private readonly object mediaQueryLock = new object();
-    private bool mediaQueryRunning = false;
-    private bool mediaQueryAgain = false;
-    public string MediaState { get { return mediaState; } }
 
     private const string DeviceDexPath = "/data/local/tmp/adb-remote-helper.dex";
     private const string HelperClassName = "com.adbremote.AtRemote";
@@ -2933,7 +2928,6 @@ public class RemoteView : Control {
             string v = (value ?? "").Trim();
             if (v == deviceAddress) return;
             deviceAddress = v;
-            mediaState = "unknown";
             shieldMenuOption = 0;
             shieldMenuPkg = "";
             SetConnected(false);
@@ -3365,26 +3359,6 @@ public class RemoteView : Control {
             }
             if (resultStatus != null) {
                 lock (keyLock) { lastStatus = resultStatus; }
-            }
-            bool mediaKey = false;
-            for (int bi = 0; bi < batch.Count; bi++) {
-                string kc = batch[bi].Code;
-                if (kc == "85" || kc == "87" || kc == "88") { mediaKey = true; break; }
-            }
-            if (mediaKey && resultStatus != null && resultStatus.StartsWith("Last: ")) {
-                // Media apps report the new state asynchronously; ask a couple of times.
-                Thread rt1 = new Thread(delegate() {
-                    Thread.Sleep(500);
-                    if (!disposed) RefreshMediaState();
-                });
-                rt1.IsBackground = true;
-                rt1.Start();
-                Thread rt2 = new Thread(delegate() {
-                    Thread.Sleep(1500);
-                    if (!disposed) RefreshMediaState();
-                });
-                rt2.IsBackground = true;
-                rt2.Start();
             }
             if (!string.IsNullOrEmpty(logMsg)) {
                 string msg = logMsg;
@@ -3824,7 +3798,6 @@ public class RemoteView : Control {
         while (!monitorStop) {
             CheckConnectionNow();
             if (connected) {
-                RefreshMediaState();
                 menuCfgTick++;
                 if (menuCfgTick >= 5) { menuCfgTick = 0; RefreshMenuConfig(); }
             }
@@ -3848,7 +3821,6 @@ public class RemoteView : Control {
     private void SetConnected(bool value) {
         if (connected == value) return;
         connected = value;
-        mediaState = "unknown";
         string addr = (deviceAddress ?? "").Trim();
         string name = DeviceName;
         string msg = value
@@ -3858,7 +3830,6 @@ public class RemoteView : Control {
             try { StartHelperAsync(); } catch { }
         }
         if (value) {
-            try { RefreshMediaState(); } catch { }
             try { RefreshMenuConfig(); } catch { }
         } else {
             shieldMenuOption = 0;
@@ -3922,101 +3893,6 @@ public class RemoteView : Control {
         });
         t.IsBackground = true;
         t.Start();
-    }
-
-    public void RefreshMediaState() {
-        if (disposed) return;
-        string addr = (deviceAddress ?? "").Trim();
-        if (addr.Length == 0) return;
-        lock (mediaQueryLock) {
-            if (mediaQueryRunning) { mediaQueryAgain = true; return; }
-            mediaQueryRunning = true;
-        }
-        Thread t = new Thread(delegate() {
-            string st = "unknown";
-            try {
-                string exe = AdbExePath;
-                if (exe != null && exe.Length > 0 && connected && (deviceAddress ?? "").Trim() == addr) {
-                    int exit; string output;
-                    RunAdb(exe, "-s " + addr + " shell dumpsys media_session", 4000, out exit, out output);
-                    if (exit == 0 && !string.IsNullOrEmpty(output)) st = ParseMediaSessionState(output);
-                }
-            } catch { }
-            bool changed = false;
-            if (!disposed && connected && (deviceAddress ?? "").Trim() == addr) {
-                if (mediaState != st) { mediaState = st; changed = true; }
-            }
-            bool again = false;
-            lock (mediaQueryLock) {
-                mediaQueryRunning = false;
-                if (mediaQueryAgain) { mediaQueryAgain = false; again = true; }
-            }
-            if (changed) PostUi(new MethodInvoker(delegate { Invalidate(); }));
-            if (again && !disposed) RefreshMediaState();
-        });
-        t.IsBackground = true;
-        t.Start();
-    }
-
-    private class MediaSessionInfo {
-        public string Header;
-        public bool Active;
-        public int State = -1;
-    }
-
-    private static string ParseMediaSessionState(string text) {
-        if (string.IsNullOrEmpty(text)) return "unknown";
-        string buttonId = "";
-        Match bm = Regex.Match(text, @"Media button session is ([^\s]+)");
-        if (bm.Success) {
-            buttonId = bm.Groups[1].Value.Trim();
-            if (buttonId == "null") buttonId = "";
-        }
-        List<MediaSessionInfo> list = new List<MediaSessionInfo>();
-        MediaSessionInfo cur = null;
-        string[] lines = text.Replace("\r", "").Split('\n');
-        for (int i = 0; i < lines.Length; i++) {
-            string line = lines[i];
-            if (line.IndexOf("(userId=") >= 0 && Regex.IsMatch(line, @"\(userId=\d+\)\s*$") && line.IndexOf('/') >= 0
-                && line.IndexOf(" session is ", StringComparison.OrdinalIgnoreCase) < 0) {
-                cur = new MediaSessionInfo();
-                cur.Header = line.Trim();
-                list.Add(cur);
-                continue;
-            }
-            if (cur == null) continue;
-            Match am = Regex.Match(line, @"^\s+active=(true|false)\s*$");
-            if (am.Success) { cur.Active = (am.Groups[1].Value == "true"); continue; }
-            Match sm = Regex.Match(line, @"state=PlaybackState \{state=(?:[A-Z_]+\((\d+)\)|(\d+))");
-            if (sm.Success) {
-                string num = sm.Groups[1].Success ? sm.Groups[1].Value : sm.Groups[2].Value;
-                int code;
-                if (int.TryParse(num, out code)) cur.State = code;
-                continue;
-            }
-            if (Regex.IsMatch(line, @"^\s+state=null\s*$")) cur.State = -2;
-        }
-        MediaSessionInfo chosen = null;
-        if (buttonId.Length > 0) {
-            for (int i = 0; i < list.Count; i++) {
-                if (list[i].Header.IndexOf(buttonId + " (userId=", StringComparison.Ordinal) >= 0) { chosen = list[i]; break; }
-            }
-        }
-        if (chosen == null) {
-            MediaSessionInfo paused = null;
-            for (int i = 0; i < list.Count; i++) {
-                MediaSessionInfo s = list[i];
-                if (!s.Active || s.State < 0) continue;
-                if (s.State == 3) { chosen = s; break; }
-                if (paused == null && s.State == 2) paused = s;
-            }
-            if (chosen == null) chosen = paused;
-        }
-        if (chosen == null || chosen.State < 0) return "unknown";
-        // Only trust the two unambiguous states; anything else keeps the neutral icon.
-        if (chosen.State == 3) return "playing";
-        if (chosen.State == 2) return "paused";
-        return "unknown";
     }
 
     private void ToggleToolboxWindow() {
@@ -4594,21 +4470,11 @@ public class RemoteView : Control {
             }
             string pst = StateOf("play");
             Color cPlay = pst == "press" ? Color.FromArgb(255, 192, 143) : (pst == "hover" ? Color.FromArgb(240, 154, 82) : AccentBright);
-            string ms = mediaState;
             using (SolidBrush b = new SolidBrush(cPlay)) {
-                if (ms == "playing") {
-                    // Detected playing: show pause bars (press pauses playback).
-                    g.FillRectangle(b, cx2 - 5.6f * s, cy - 6f * s, 3.4f * s, 12f * s);
-                    g.FillRectangle(b, cx2 + 2.2f * s, cy - 6f * s, 3.4f * s, 12f * s);
-                } else if (ms == "paused") {
-                    // Detected paused: show the play triangle (press starts playback).
-                    g.FillPolygon(b, new PointF[] { new PointF(cx2 - 4f * s, cy - 6f * s), new PointF(cx2 - 4f * s, cy + 6f * s), new PointF(cx2 + 6f * s, cy) });
-                } else {
-                    // State unknown: neutral combined play/pause icon (triangle + pause bars).
-                    g.FillPolygon(b, new PointF[] { new PointF(cx2 - 10f * s, cy - 6f * s), new PointF(cx2 - 10f * s, cy + 6f * s), new PointF(cx2, cy) });
-                    g.FillRectangle(b, cx2 + 3f * s, cy - 6f * s, 2.4f * s, 12f * s);
-                    g.FillRectangle(b, cx2 + 7.2f * s, cy - 6f * s, 2.4f * s, 12f * s);
-                }
+                // Fixed combined play/pause icon (triangle + pause bars).
+                g.FillPolygon(b, new PointF[] { new PointF(cx2 - 10f * s, cy - 6f * s), new PointF(cx2 - 10f * s, cy + 6f * s), new PointF(cx2, cy) });
+                g.FillRectangle(b, cx2 + 3f * s, cy - 6f * s, 2.4f * s, 12f * s);
+                g.FillRectangle(b, cx2 + 7.2f * s, cy - 6f * s, 2.4f * s, 12f * s);
             }
         }
     }

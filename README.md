@@ -2,7 +2,7 @@
 
 A Windows desktop remote control and screen-mirroring front end for Android devices, built with PowerShell WinForms and powered by `adb` and `scrcpy`.
 
-**Version 1.1.1**
+**Version 1.1.2**
 
 ## Screenshots
 
@@ -18,7 +18,7 @@ A Windows desktop remote control and screen-mirroring front end for Android devi
 - Multiple devices at once: each device keeps its own ADB connection and viewing session.
 - Wireless debugging support: Pair and Find port helpers for Android 11+ TLS/mDNS debugging, plus direct `IP:port` connections.
 - Fast Remote helper: a tiny on-device key injector pushed only while the remote is open, stopped and removed when the remote closes.
-- Media-aware play/pause button: shows pause while playing, play while paused, and a combined icon when state is unknown.
+- Play/Pause button with a combined play/pause icon that sends the standard media play/pause key.
 - Connection info strip in the settings window showing device model, Android version, native resolution/aspect ratio, stream size, codec, bitrate, and audio.
 - Shield-friendly conveniences: double-press Home opens recent apps; if Shield's custom Menu button is configured to start an app (for example VPN Key for Windscribe), the remote Menu button triggers the same app action.
 - Installer downloads official Android platform-tools and the latest `scrcpy` release (SHA256 verified), installs into `%LOCALAPPDATA%\Programs\ADB Remote`, and creates Desktop/Start Menu shortcuts plus an uninstaller.
