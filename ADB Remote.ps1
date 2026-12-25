@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.8'
+$script:AppVersion = '1.1.9'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1136,7 +1136,7 @@ $txtExtra.Location = New-Object System.Drawing.Point(120, 194)
 $txtExtra.Size = New-Object System.Drawing.Size(600, 22)
 $grpDevice.Controls.Add($txtExtra)
 
-$lblPresets = New-FieldLabel 'Presets:' 14 243 70
+$lblPresets = New-FieldLabel 'Presets:' 14 243 56
 $lblPresets.Font = $fontBold
 $grpDevice.Controls.Add($lblPresets)
 
@@ -1144,7 +1144,7 @@ $grpDevice.Controls.Add($lblPresets)
 # applies the chosen preset; Save/Edit/Delete manage them.
 $cboPresets = New-Object System.Windows.Forms.ComboBox
 $cboPresets.DropDownStyle = 'DropDownList'
-$cboPresets.Location = New-Object System.Drawing.Point(86, 243)
+$cboPresets.Location = New-Object System.Drawing.Point(72, 243)
 $cboPresets.Size = New-Object System.Drawing.Size(210, 22)
 $grpDevice.Controls.Add($cboPresets)
 $iconFont = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11)
@@ -1152,14 +1152,14 @@ $btnSavePreset = New-Object System.Windows.Forms.Button
 $btnSavePreset.Text = [string][char]0xE74E
 $btnSavePreset.Font = $iconFont
 $btnSavePreset.AccessibleName = 'Save preset'
-$btnSavePreset.Location = New-Object System.Drawing.Point(304, 240)
+$btnSavePreset.Location = New-Object System.Drawing.Point(290, 240)
 $btnSavePreset.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnSavePreset)
 $btnEditPresets = New-Object System.Windows.Forms.Button
 $btnEditPresets.Text = [string][char]0xE70F
 $btnEditPresets.Font = $iconFont
 $btnEditPresets.AccessibleName = 'Edit preset'
-$btnEditPresets.Location = New-Object System.Drawing.Point(340, 240)
+$btnEditPresets.Location = New-Object System.Drawing.Point(326, 240)
 $btnEditPresets.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnEditPresets)
 $btnDeletePreset = New-Object System.Windows.Forms.Button
@@ -1167,7 +1167,7 @@ $btnDeletePreset.Text = [string][char]0xE711
 $btnDeletePreset.Font = $iconFont
 $btnDeletePreset.ForeColor = [System.Drawing.Color]::FromArgb(196, 43, 28)
 $btnDeletePreset.AccessibleName = 'Delete preset'
-$btnDeletePreset.Location = New-Object System.Drawing.Point(376, 240)
+$btnDeletePreset.Location = New-Object System.Drawing.Point(362, 240)
 $btnDeletePreset.Size = New-Object System.Drawing.Size(30, 28)
 $grpDevice.Controls.Add($btnDeletePreset)
 
@@ -2094,15 +2094,15 @@ $txtExtra.Add_Leave({ Sync-ActiveDeviceState })
 # Three 16px rows (bold heading + two info lines) centered on the Delete button.
 $grpConnectedInfo = New-Object System.Windows.Forms.Panel
 $grpConnectedInfo.BorderStyle = 'FixedSingle'
-$grpConnectedInfo.Location = New-Object System.Drawing.Point(410, 226)
-$grpConnectedInfo.Size = New-Object System.Drawing.Size(318, 56)
+$grpConnectedInfo.Location = New-Object System.Drawing.Point(398, 226)
+$grpConnectedInfo.Size = New-Object System.Drawing.Size(330, 56)
 $grpConnectedInfo.Visible = $false
 $grpDevice.Controls.Add($grpConnectedInfo)
 $lblInfoHeader = New-Object System.Windows.Forms.Label
-$lblInfoHeader.Text = 'Connected Device Info'
+$lblInfoHeader.Text = 'Connected Device Info:'
 $lblInfoHeader.AutoSize = $false
 $lblInfoHeader.Location = New-Object System.Drawing.Point(5, 4)
-$lblInfoHeader.Size = New-Object System.Drawing.Size(306, 16)
+$lblInfoHeader.Size = New-Object System.Drawing.Size(318, 16)
 $lblInfoHeader.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Bold)
 $lblInfoHeader.ForeColor = [System.Drawing.Color]::DimGray
 $grpConnectedInfo.Controls.Add($lblInfoHeader)
@@ -2110,7 +2110,7 @@ $lblInfo1 = New-Object System.Windows.Forms.Label
 $lblInfo1.Text = ''
 $lblInfo1.AutoSize = $false
 $lblInfo1.Location = New-Object System.Drawing.Point(5, 20)
-$lblInfo1.Size = New-Object System.Drawing.Size(306, 16)
+$lblInfo1.Size = New-Object System.Drawing.Size(318, 16)
 $lblInfo1.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo1.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo1.AutoEllipsis = $true
@@ -2119,7 +2119,7 @@ $lblInfo2 = New-Object System.Windows.Forms.Label
 $lblInfo2.Text = ''
 $lblInfo2.AutoSize = $false
 $lblInfo2.Location = New-Object System.Drawing.Point(5, 36)
-$lblInfo2.Size = New-Object System.Drawing.Size(306, 16)
+$lblInfo2.Size = New-Object System.Drawing.Size(318, 16)
 $lblInfo2.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblInfo2.ForeColor = [System.Drawing.Color]::DimGray
 $lblInfo2.AutoEllipsis = $true

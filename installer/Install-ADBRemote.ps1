@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$AppVersion = '1.1.8'
+$AppVersion = '1.1.9'
 $AppId = 'ClaudeGeneral.ADBRemote'
 $here = $PSScriptRoot
 if (-not $here) { $here = Split-Path -Parent $MyInvocation.MyCommand.Path }
