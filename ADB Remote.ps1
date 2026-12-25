@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.1.2'
+$script:AppVersion = '1.1.3'
 $script:RemoteW    = 0
 $script:RemoteH    = 0
 $script:RemoteX    = $null
@@ -4809,7 +4809,7 @@ function Show-RemoteWindow {
     }
     $rf.Text = $title
     # Restore the last size if saved; otherwise open at the minimum size.
-    $minW = 244; $minH = 392
+    $minW = 180; $minH = 288
     $startW = $minW; $startH = $minH
     $maxW = 0; $maxH = 0
     foreach ($scr in [System.Windows.Forms.Screen]::AllScreens) {
