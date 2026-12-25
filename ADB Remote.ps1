@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.2.0'
+$script:AppVersion = '1.2.1'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1038,6 +1038,142 @@ public class DarkCheckBox : CheckBox {
 '@
 }
 
+if (-not ('DarkComboBox' -as [type])) {
+    Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+public class DarkComboBox : ComboBox {
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] private struct PAINTSTRUCT { public IntPtr hdc; public int fErase; public RECT rcPaint; public int fRestore; public int fIncUpdate; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] rgbReserved; }
+    [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr hwnd, out PAINTSTRUCT ps);
+    [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr hwnd, ref PAINTSTRUCT ps);
+    public DarkComboBox() {
+        FlatStyle = FlatStyle.Flat;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        BackColor = Color.FromArgb(26, 29, 35);
+        ForeColor = Color.FromArgb(232, 236, 242);
+        Font = new Font("Segoe UI", 9);
+        IntegralHeight = false;
+        ItemHeight = 22;
+    }
+    protected override void OnDrawItem(DrawItemEventArgs e) {
+        if (e.Index < 0) return;
+        Graphics g = e.Graphics;
+        bool sel = (e.State & DrawItemState.Selected) != 0;
+        using (SolidBrush b = new SolidBrush(sel ? Color.FromArgb(49, 55, 66) : Color.FromArgb(26, 29, 35))) g.FillRectangle(b, e.Bounds);
+        string t = GetItemText(Items[e.Index]);
+        Rectangle r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 10), e.Bounds.Height);
+        TextRenderer.DrawText(g, t, Font, r, Enabled ? ForeColor : Color.FromArgb(110, 118, 132), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+    }
+    protected override void WndProc(ref Message m) {
+        if (m.Msg == 0x000F) {
+            PAINTSTRUCT ps;
+            IntPtr hdc = BeginPaint(Handle, out ps);
+            using (Graphics g = Graphics.FromHdc(hdc)) {
+                int w = Width, h = Height, aw = 22;
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 29, 35))) g.FillRectangle(b, 0, 0, w, h);
+                using (Pen p = new Pen(Color.FromArgb(59, 66, 80), 1f)) g.DrawRectangle(p, 0, 0, Math.Max(0, w - 1), Math.Max(0, h - 1));
+                using (Pen cp = new Pen(Enabled ? Color.FromArgb(152, 162, 179) : Color.FromArgb(80, 88, 102), 1.6f)) {
+                    cp.StartCap = LineCap.Round; cp.EndCap = LineCap.Round; cp.LineJoin = LineJoin.Round;
+                    float cx = w - aw / 2f - 0.5f, cy = h / 2f;
+                    g.DrawLines(cp, new PointF[] { new PointF(cx - 4f, cy - 2f), new PointF(cx, cy + 2f), new PointF(cx + 4f, cy - 2f) });
+                }
+                if (DropDownStyle == ComboBoxStyle.DropDownList) {
+                    string txt = SelectedIndex >= 0 ? GetItemText(Items[SelectedIndex]) : Text;
+                    Rectangle tr = new Rectangle(6, 1, Math.Max(0, w - aw - 8), h - 2);
+                    TextRenderer.DrawText(g, txt, Font, tr, Enabled ? ForeColor : Color.FromArgb(110, 118, 132), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                }
+            }
+            EndPaint(Handle, ref ps);
+            return;
+        }
+        base.WndProc(ref m);
+    }
+}
+public class DarkSpinButtons : Control {
+    public NumericUpDown Target;
+    public DarkSpinButtons() {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.FromArgb(26, 29, 35);
+        Cursor = Cursors.Hand;
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics;
+        g.Clear(Color.FromArgb(26, 29, 35));
+        using (Pen p = new Pen(Color.FromArgb(59, 66, 80), 1f)) g.DrawLine(p, 0, 1, 0, Height - 2);
+        float cx = Width / 2f, ty = Height * 0.30f, by = Height * 0.70f;
+        using (SolidBrush b = new SolidBrush(Enabled ? Color.FromArgb(152, 162, 179) : Color.FromArgb(80, 88, 102))) {
+            g.FillPolygon(b, new PointF[] { new PointF(cx - 3.5f, ty + 2.5f), new PointF(cx + 3.5f, ty + 2.5f), new PointF(cx, ty - 2.5f) });
+            g.FillPolygon(b, new PointF[] { new PointF(cx - 3.5f, by - 2.5f), new PointF(cx + 3.5f, by - 2.5f), new PointF(cx, by + 2.5f) });
+        }
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || Target == null) return;
+        decimal v = Target.Value + (e.Y < Height / 2 ? 1 : -1);
+        if (v < Target.Minimum) v = Target.Minimum;
+        if (v > Target.Maximum) v = Target.Maximum;
+        if (v != Target.Value) Target.Value = v;
+    }
+}
+'@
+}
+
+function New-DarkTextBox {
+    param($Parent, [int]$X, [int]$Y, [int]$W, [int]$H)
+    $panel = New-Object System.Windows.Forms.Panel
+    $panel.Location = New-Object System.Drawing.Point($X, $Y)
+    $panel.Size = New-Object System.Drawing.Size($W, $H)
+    $panel.BackColor = [System.Drawing.Color]::FromArgb(26, 29, 35)
+    $panel.Add_Paint({
+        param($s, $e)
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(59, 66, 80), 1)
+        try { $e.Graphics.DrawRectangle($pen, 0, 0, ($s.Width - 1), ($s.Height - 1)) } finally { $pen.Dispose() }
+    })
+    $tb = New-Object System.Windows.Forms.TextBox
+    $tb.BorderStyle = 'None'
+    $tb.BackColor = [System.Drawing.Color]::FromArgb(26, 29, 35)
+    $tb.ForeColor = [System.Drawing.Color]::FromArgb(232, 236, 242)
+    $tb.Font = $script:UiFont
+    $tb.Location = New-Object System.Drawing.Point(6, 4)
+    $tb.Size = New-Object System.Drawing.Size(($W - 12), ($H - 8))
+    $panel.Controls.Add($tb)
+    $Parent.Controls.Add($panel)
+    return $tb
+}
+
+function New-DarkNumeric {
+    param($Parent, [int]$X, [int]$Y, [int]$W, [int]$H)
+    $wrap = New-Object System.Windows.Forms.Panel
+    $wrap.Location = New-Object System.Drawing.Point($X, $Y)
+    $wrap.Size = New-Object System.Drawing.Size($W, $H)
+    $wrap.BackColor = [System.Drawing.Color]::FromArgb(26, 29, 35)
+    $wrap.Add_Paint({
+        param($s, $e)
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(59, 66, 80), 1)
+        try { $e.Graphics.DrawRectangle($pen, 0, 0, ($s.Width - 1), ($s.Height - 1)) } finally { $pen.Dispose() }
+    })
+    $nud = New-Object System.Windows.Forms.NumericUpDown
+    $nud.BorderStyle = 'None'
+    $nud.BackColor = [System.Drawing.Color]::FromArgb(26, 29, 35)
+    $nud.ForeColor = [System.Drawing.Color]::FromArgb(232, 236, 242)
+    $nud.Font = $script:UiFont
+    $nud.Location = New-Object System.Drawing.Point(2, 2)
+    $nud.Size = New-Object System.Drawing.Size(($W - 4), ($H - 4))
+    $wrap.Controls.Add($nud)
+    $spin = New-Object DarkSpinButtons
+    $spin.Target = $nud
+    $spin.Location = New-Object System.Drawing.Point(($W - 19), 1)
+    $spin.Size = New-Object System.Drawing.Size(17, ($H - 2))
+    $wrap.Controls.Add($spin)
+    $spin.BringToFront()
+    $Parent.Controls.Add($wrap)
+    return $nud
+}
+
 function Style-DarkButton {
     param($Button, [int]$Height = 26, [bool]$Icon = $false)
     $Button.FlatStyle = 'Flat'
@@ -1263,19 +1399,11 @@ $col1X = 12; $col2X = 241; $colW = 219
 
 $lblName = New-DarkLabel 'Name' $col1X 26 $colW
 $grpDevice.Controls.Add($lblName)
-$txtName = New-Object System.Windows.Forms.TextBox
-$txtName.Location = New-Object System.Drawing.Point($col1X, 40)
-$txtName.Size = New-Object System.Drawing.Size($colW, 24)
-Style-DarkInput $txtName 24
-$grpDevice.Controls.Add($txtName)
+$txtName = New-DarkTextBox $grpDevice $col1X 40 $colW 24
 
 $lblAddr = New-DarkLabel 'Address (IP:port)' $col2X 26 140
 $grpDevice.Controls.Add($lblAddr)
-$txtAddress = New-Object System.Windows.Forms.TextBox
-$txtAddress.Location = New-Object System.Drawing.Point($col2X, 40)
-$txtAddress.Size = New-Object System.Drawing.Size(146, 24)
-Style-DarkInput $txtAddress 24
-$grpDevice.Controls.Add($txtAddress)
+$txtAddress = New-DarkTextBox $grpDevice $col2X 40 146 24
 
 $btnFindPort = New-Object System.Windows.Forms.Button
 $btnFindPort.Text = 'Find port'
@@ -1286,66 +1414,51 @@ $grpDevice.Controls.Add($btnFindPort)
 
 $lblAudio = New-DarkLabel 'Audio' $col1X 72 $colW
 $grpDevice.Controls.Add($lblAudio)
-$cboAudio = New-Object System.Windows.Forms.ComboBox
+$cboAudio = New-Object DarkComboBox
 $cboAudio.DropDownStyle = 'DropDownList'
 $cboAudio.Location = New-Object System.Drawing.Point($col1X, 86)
 $cboAudio.Size = New-Object System.Drawing.Size($colW, 24)
-Style-DarkInput $cboAudio 24
 [void]$cboAudio.Items.AddRange(@('Off', 'AAC', 'AAC (duplicate)'))
 $cboAudio.SelectedIndex = 0
 $grpDevice.Controls.Add($cboAudio)
 
 $lblBuffer = New-DarkLabel 'Audio buffer (ms)' $col2X 72 $colW
 $grpDevice.Controls.Add($lblBuffer)
-$nudBuffer = New-Object System.Windows.Forms.NumericUpDown
-$nudBuffer.Location = New-Object System.Drawing.Point($col2X, 86)
-$nudBuffer.Size = New-Object System.Drawing.Size(90, 24)
+$nudBuffer = New-DarkNumeric $grpDevice $col2X 86 90 24
 $nudBuffer.Minimum = 0
 $nudBuffer.Maximum = 5000
 $nudBuffer.Value = 200
-Style-DarkInput $nudBuffer 24
-$grpDevice.Controls.Add($nudBuffer)
 
 $lblCodec = New-DarkLabel 'Video codec' $col1X 118 $colW
 $grpDevice.Controls.Add($lblCodec)
-$cboCodec = New-Object System.Windows.Forms.ComboBox
+$cboCodec = New-Object DarkComboBox
 $cboCodec.DropDownStyle = 'DropDownList'
 $cboCodec.Location = New-Object System.Drawing.Point($col1X, 132)
 $cboCodec.Size = New-Object System.Drawing.Size($colW, 24)
-Style-DarkInput $cboCodec 24
 [void]$cboCodec.Items.AddRange(@('Auto', 'H.264', 'H.265'))
 $cboCodec.SelectedIndex = 0
 $grpDevice.Controls.Add($cboCodec)
 
 $lblSize = New-DarkLabel 'Max size (0 = native)' $col2X 118 $colW
 $grpDevice.Controls.Add($lblSize)
-$nudSize = New-Object System.Windows.Forms.NumericUpDown
-$nudSize.Location = New-Object System.Drawing.Point($col2X, 132)
-$nudSize.Size = New-Object System.Drawing.Size(90, 24)
+$nudSize = New-DarkNumeric $grpDevice $col2X 132 90 24
 $nudSize.Minimum = 0
 $nudSize.Maximum = 4096
 $nudSize.Value = 0
-Style-DarkInput $nudSize 24
-$grpDevice.Controls.Add($nudSize)
 
 $lblFps = New-DarkLabel 'FPS (0 = native)' $col1X 164 $colW
 $grpDevice.Controls.Add($lblFps)
-$nudFps = New-Object System.Windows.Forms.NumericUpDown
-$nudFps.Location = New-Object System.Drawing.Point($col1X, 178)
-$nudFps.Size = New-Object System.Drawing.Size(90, 24)
+$nudFps = New-DarkNumeric $grpDevice $col1X 178 90 24
 $nudFps.Minimum = 0
 $nudFps.Maximum = 240
 $nudFps.Value = 0
-Style-DarkInput $nudFps 24
-$grpDevice.Controls.Add($nudFps)
 
 $lblBitrate = New-DarkLabel 'Video bitrate' $col2X 164 $colW
 $grpDevice.Controls.Add($lblBitrate)
-$txtBitrate = New-Object System.Windows.Forms.ComboBox
+$txtBitrate = New-Object DarkComboBox
 $txtBitrate.DropDownStyle = 'DropDown'
 $txtBitrate.Location = New-Object System.Drawing.Point($col2X, 178)
 $txtBitrate.Size = New-Object System.Drawing.Size(108, 24)
-Style-DarkInput $txtBitrate 24
 [void]$txtBitrate.Items.AddRange(@('400K', '600K', '1M', '2M', '4M', '6M', '8M', '12M', '16M', '25M', '50M'))
 $txtBitrate.Text = '8M'
 $grpDevice.Controls.Add($txtBitrate)
@@ -1366,22 +1479,17 @@ $grpDevice.Controls.Add($lblWeakHint)
 
 $lblExtra = New-DarkLabel 'Extra scrcpy args' $col1X 234 $colW
 $grpDevice.Controls.Add($lblExtra)
-$txtExtra = New-Object System.Windows.Forms.TextBox
-$txtExtra.Location = New-Object System.Drawing.Point($col1X, 248)
-$txtExtra.Size = New-Object System.Drawing.Size(448, 24)
-Style-DarkInput $txtExtra 24
-$grpDevice.Controls.Add($txtExtra)
+$txtExtra = New-DarkTextBox $grpDevice $col1X 248 448 24
 
 $lblPresets = New-DarkLabel 'Presets' $col1X 280 44 26 $fontSmall ([System.Drawing.Color]::FromArgb(152, 162, 179))
 $grpDevice.Controls.Add($lblPresets)
 
 # Presets are loaded from presets.json (no built-in presets). The dropdown
 # applies the chosen preset; Save/Edit/Delete manage them.
-$cboPresets = New-Object System.Windows.Forms.ComboBox
+$cboPresets = New-Object DarkComboBox
 $cboPresets.DropDownStyle = 'DropDownList'
 $cboPresets.Location = New-Object System.Drawing.Point(58, 280)
 $cboPresets.Size = New-Object System.Drawing.Size(306, 26)
-Style-DarkInput $cboPresets 26
 $grpDevice.Controls.Add($cboPresets)
 $iconFont = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11)
 $btnSavePreset = New-Object System.Windows.Forms.Button
