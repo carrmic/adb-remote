@@ -45,7 +45,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.2.2'
+$script:AppVersion = '1.2.3'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -1122,6 +1122,222 @@ public class DarkSpinButtons : Control {
 '@
 }
 
+if (-not ('DarkLogBox' -as [type])) {
+    Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+public class DarkLogBox : TextBox {
+    [StructLayout(LayoutKind.Sequential)] private struct SCROLLINFO { public uint cbSize; public uint fMask; public int nMin; public int nMax; public uint nPage; public int nPos; public int nTrackPos; }
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr h);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr hdc);
+    [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr h, int bar, ref SCROLLINFO si);
+    private static GraphicsPath RoundRect(Rectangle r, float rad) {
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(rad * 2f, Math.Min(r.Width, r.Height));
+        if (d <= 0.01f) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+    private void PaintScrollbar() {
+        if (!IsHandleCreated || !Visible) return;
+        SCROLLINFO si = new SCROLLINFO();
+        si.cbSize = (uint)Marshal.SizeOf(typeof(SCROLLINFO));
+        si.fMask = 0x17; // SIF_RANGE | SIF_PAGE | SIF_POS | SIF_TRACKPOS
+        if (!GetScrollInfo(Handle, 1, ref si)) return;
+        int fullW = Width, fullH = Height;
+        int sb = SystemInformation.VerticalScrollBarWidth;
+        IntPtr dc = GetWindowDC(Handle);
+        if (dc == IntPtr.Zero) return;
+        try {
+            using (Graphics g = Graphics.FromHdc(dc)) {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle track = new Rectangle(fullW - sb, 0, sb, fullH);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(31, 34, 40))) g.FillRectangle(b, track);
+                // subtle arrow hints
+                using (SolidBrush ab = new SolidBrush(Color.FromArgb(110, 120, 134))) {
+                    float cx = track.X + track.Width / 2f;
+                    g.FillPolygon(ab, new PointF[] { new PointF(cx - 3.5f, 9f), new PointF(cx + 3.5f, 9f), new PointF(cx, 5f) });
+                    g.FillPolygon(ab, new PointF[] { new PointF(cx - 3.5f, fullH - 9f), new PointF(cx + 3.5f, fullH - 9f), new PointF(cx, fullH - 5f) });
+                }
+                int range = Math.Max(1, si.nMax - si.nMin + 1);
+                if ((int)si.nPage >= range) return;
+                Rectangle tr = new Rectangle(track.X + 4, 17, Math.Max(4, track.Width - 8), Math.Max(8, fullH - 34));
+                int thumbH = Math.Max(24, (int)(tr.Height * Math.Min(1.0, (double)si.nPage / range)));
+                int maxPos = Math.Max(1, si.nMax - (int)si.nPage + 1);
+                int pos = Math.Max(0, Math.Min(maxPos, si.nPos - si.nMin));
+                int thumbY = tr.Y + (int)((tr.Height - thumbH) * ((double)pos / maxPos));
+                using (GraphicsPath p = RoundRect(new Rectangle(tr.X, thumbY, tr.Width, thumbH), 3.5f))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(120, 132, 150))) g.FillPath(tb, p);
+            }
+        } finally { ReleaseDC(Handle, dc); }
+    }
+    protected override void WndProc(ref Message m) {
+        base.WndProc(ref m);
+        if (m.Msg == 0x0085 || m.Msg == 0x0115 || m.Msg == 0x020A || m.Msg == 0x0100 || m.Msg == 0x0101) {
+            try { PaintScrollbar(); } catch { }
+        }
+    }
+}
+'@
+}
+
+if (-not ('DarkLogView' -as [type])) {
+    Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+public class DarkLogView : UserControl {
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+    private const int EM_GETLINECOUNT = 0x00BA;
+    private const int EM_GETFIRSTVISIBLELINE = 0x00CE;
+    private const int EM_LINESCROLL = 0x00B6;
+    private const int SB_W = 14;
+    private TextBox inner;
+    private Timer sync;
+    private bool dragging = false;
+    private int dragOffset = 0;
+    public DarkLogView() {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.FromArgb(20, 23, 28);
+        inner = new TextBox();
+        inner.Multiline = true;
+        inner.WordWrap = true;
+        inner.ScrollBars = ScrollBars.None;
+        inner.BorderStyle = BorderStyle.None;
+        inner.ReadOnly = true;
+        inner.BackColor = Color.FromArgb(20, 23, 28);
+        inner.ForeColor = Color.FromArgb(207, 227, 255);
+        inner.Font = new Font("Consolas", 9);
+        inner.Location = new Point(0, 0);
+        inner.Size = new Size(100, 100);
+        inner.MouseWheel += delegate(object s, MouseEventArgs e) {
+            int lines = -(e.Delta / 120) * 3;
+            ScrollBy(lines);
+            HandledMouseEventArgs h = e as HandledMouseEventArgs;
+            if (h != null) h.Handled = true;
+        };
+        Controls.Add(inner);
+        sync = new Timer();
+        sync.Interval = 120;
+        sync.Tick += delegate { Invalidate(); };
+        sync.Start();
+    }
+    public bool Multiline { get { return inner.Multiline; } set { inner.Multiline = value; } }
+    public bool ReadOnly { get { return inner.ReadOnly; } set { inner.ReadOnly = value; } }
+    public ScrollBars ScrollBars { get { return ScrollBars.None; } set { } }
+    public bool WordWrap { get { return inner.WordWrap; } set { inner.WordWrap = value; Invalidate(); } }
+    public new BorderStyle BorderStyle { get { return BorderStyle.None; } set { } }
+    public new Font Font { get { return inner.Font; } set { inner.Font = value; Invalidate(); } }
+    public new Color BackColor { get { return inner.BackColor; } set { if (inner != null) inner.BackColor = value; base.BackColor = value; } }
+    public new Color ForeColor { get { return inner.ForeColor; } set { if (inner != null) inner.ForeColor = value; } }
+    public int TextLength { get { return inner.TextLength; } }
+    public int SelectionStart { get { return inner.SelectionStart; } set { inner.SelectionStart = value; } }
+    public void AppendText(string s) { inner.AppendText(s); Invalidate(); }
+    public void Clear() { inner.Clear(); Invalidate(); }
+    public void ScrollToCaret() { inner.ScrollToCaret(); Invalidate(); }
+    protected override void OnResize(EventArgs e) {
+        base.OnResize(e);
+        if (inner != null) inner.Bounds = new Rectangle(0, 0, Math.Max(0, Width - SB_W), Height);
+        Invalidate();
+    }
+    private int GetLineCount() { return inner.IsHandleCreated ? SendMessage(inner.Handle, EM_GETLINECOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32() : 0; }
+    private int GetFirstVisible() { return inner.IsHandleCreated ? SendMessage(inner.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero).ToInt32() : 0; }
+    private int GetPageLines() { int h = Math.Max(1, inner.Font.Height + 1); return Math.Max(1, inner.ClientSize.Height / h); }
+    private void ScrollBy(int lines) {
+        if (!inner.IsHandleCreated || lines == 0) return;
+        SendMessage(inner.Handle, EM_LINESCROLL, IntPtr.Zero, new IntPtr(lines));
+        Invalidate();
+    }
+    private void ScrollToFirst(int target) {
+        if (!inner.IsHandleCreated) return;
+        int delta = target - GetFirstVisible();
+        if (delta != 0) ScrollBy(delta);
+    }
+    private void GetMetrics(out int total, out int page, out int first, out int maxFirst) {
+        total = Math.Max(0, GetLineCount());
+        page = GetPageLines();
+        maxFirst = Math.Max(0, total - page);
+        first = Math.Max(0, Math.Min(maxFirst, GetFirstVisible()));
+    }
+    private Rectangle ThumbRect(int total, int page, int first, int maxFirst, out Rectangle track) {
+        track = new Rectangle(Width - SB_W + 4, 3, SB_W - 8, Math.Max(1, Height - 6));
+        if (total <= page) return Rectangle.Empty;
+        int h = Math.Max(22, (int)(track.Height * ((double)page / Math.Max(1, total))));
+        if (h > track.Height) h = track.Height;
+        int maxTop = Math.Max(0, track.Height - h);
+        int y = track.Y + (maxFirst <= 0 ? 0 : (int)Math.Round(maxTop * ((double)first / maxFirst)));
+        return new Rectangle(track.X, y, track.Width, h);
+    }
+    private static GraphicsPath RoundRect(Rectangle r, float rad) {
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(rad * 2f, Math.Min(r.Width, r.Height));
+        if (d <= 0.01f) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        int total, page, first, maxFirst;
+        GetMetrics(out total, out page, out first, out maxFirst);
+        Rectangle track;
+        Rectangle thumb = ThumbRect(total, page, first, maxFirst, out track);
+        if (thumb.IsEmpty) return;
+        using (GraphicsPath tp = RoundRect(track, 3.5f))
+        using (SolidBrush tb = new SolidBrush(Color.FromArgb(42, 47, 56))) e.Graphics.FillPath(tb, tp);
+        using (GraphicsPath hp = RoundRect(thumb, 3.5f))
+        using (SolidBrush hb = new SolidBrush(dragging ? Color.FromArgb(232, 138, 63) : Color.FromArgb(120, 132, 150))) e.Graphics.FillPath(hb, hp);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || e.X < Width - SB_W) return;
+        int total, page, first, maxFirst;
+        GetMetrics(out total, out page, out first, out maxFirst);
+        Rectangle track;
+        Rectangle thumb = ThumbRect(total, page, first, maxFirst, out track);
+        if (thumb.IsEmpty) return;
+        if (thumb.Contains(e.X, e.Y)) { dragging = true; dragOffset = e.Y - thumb.Y; Capture = true; Invalidate(); }
+        else if (e.Y < thumb.Y) ScrollToFirst(Math.Max(0, first - page));
+        else ScrollToFirst(Math.Min(maxFirst, first + page));
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if (!dragging) return;
+        int total, page, first, maxFirst;
+        GetMetrics(out total, out page, out first, out maxFirst);
+        Rectangle track;
+        Rectangle thumb = ThumbRect(total, page, first, maxFirst, out track);
+        int maxTop = Math.Max(1, track.Height - thumb.Height);
+        double rel = (e.Y - dragOffset - track.Y) / (double)maxTop;
+        rel = Math.Max(0.0, Math.Min(1.0, rel));
+        int target = (int)Math.Round(rel * maxFirst);
+        ScrollToFirst(target);
+    }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        base.OnMouseUp(e);
+        if (dragging) { dragging = false; Capture = false; Invalidate(); }
+    }
+    protected override void Dispose(bool disposing) {
+        if (disposing && sync != null) { sync.Stop(); sync.Dispose(); }
+        base.Dispose(disposing);
+    }
+}
+'@
+}
+
 function New-DarkTextBox {
     param($Parent, [int]$X, [int]$Y, [int]$W, [int]$H)
     $panel = New-Object System.Windows.Forms.Panel
@@ -1611,11 +1827,11 @@ $form.Controls.Add($grpLog)
 $lblLogTitle = New-DarkLabel 'LOG' 10 6 100 13 $fontSmallBold ([System.Drawing.Color]::FromArgb(127, 138, 155))
 $grpLog.Controls.Add($lblLogTitle)
 
-$script:LogBox = New-Object System.Windows.Forms.TextBox
+$script:LogBox = New-Object DarkLogView
 $script:LogBox.Multiline = $true
 $script:LogBox.ReadOnly = $true
 $script:LogBox.ScrollBars = 'Vertical'
-$script:LogBox.WordWrap = $false
+$script:LogBox.WordWrap = $true
 $script:LogBox.Location = New-Object System.Drawing.Point(10, 24)
 $script:LogBox.Size = New-Object System.Drawing.Size(612, 142)
 $script:LogBox.BackColor = [System.Drawing.Color]::FromArgb(20, 23, 28)
