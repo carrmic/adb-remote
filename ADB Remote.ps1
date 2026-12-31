@@ -29,6 +29,9 @@ $script:ScriptDir  = $PSScriptRoot
 if (-not $script:ScriptDir) { $script:ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:IconDir    = Join-Path $script:ScriptDir 'icons'
 $script:HelperDex  = Join-Path $script:ScriptDir 'helper\at-remote.dex'
+$script:HoldDex    = Join-Path $script:ScriptDir 'helper\screen-hold.dex'
+$script:QrLib      = Join-Path $script:ScriptDir 'lib\QRCoder.dll'
+try { if (Test-Path -LiteralPath $script:QrLib) { Add-Type -Path $script:QrLib } } catch { }
 # Installed copies (marked with a .installed file by the installer) keep user
 # data in %APPDATA%\ADB Remote; the portable/dev folder keeps data next to the script.
 $script:DataDir = $script:ScriptDir
@@ -45,7 +48,7 @@ $script:FastKeys   = $true
 $script:LogExpanded = $false
 $script:StayConnected = $true
 $script:Exiting    = $false
-$script:AppVersion = '1.2.3'
+$script:AppVersion = '1.3.0'
 $script:RemoteDefaultW = 244
 $script:RemoteDefaultH = 392
 $script:RemoteMinW     = 180
@@ -248,6 +251,9 @@ function Normalize-Device {
     $bitrate = '8M'; if ($raw.bitrate) { $bitrate = ([string]$raw.bitrate).Trim() }; if (-not $bitrate) { $bitrate = '8M' }
     $extra = ''; if ($raw.extra) { $extra = [string]$raw.extra }
     $weak = $false; try { $weak = [bool]$raw.weak } catch { }
+    # hidekb is where the keyboard button was left; it belongs to the device, not to presets.
+    $hidekb = $false; try { $hidekb = [bool]$raw.hidekb } catch { }
+    $blankkb = $false; try { $blankkb = [bool]$raw.blankkb } catch { }
     $activePreset = ''; if ($raw.activePreset) { $activePreset = ([string]$raw.activePreset).Trim() }
     $nativeWidth = 0; try { $nativeWidth = [int]$raw.nativeWidth } catch { }
     $nativeHeight = 0; try { $nativeHeight = [int]$raw.nativeHeight } catch { }
@@ -258,7 +264,7 @@ function Normalize-Device {
     $androidVersion = ''; if ($raw.androidVersion) { $androidVersion = ([string]$raw.androidVersion).Trim() }
     return [pscustomobject]@{
         name = $name; address = $address; codec = $codec; maxsize = $maxsize; fps = $fps;
-        bitrate = $bitrate; audio = $audio; buffer = $buffer; weak = $weak; extra = $extra;
+        bitrate = $bitrate; audio = $audio; buffer = $buffer; weak = $weak; hidekb = $hidekb; blankkb = $blankkb; extra = $extra;
         activePreset = $activePreset; nativeWidth = $nativeWidth; nativeHeight = $nativeHeight;
         deviceModel = $deviceModel; deviceManufacturer = $deviceManufacturer; androidVersion = $androidVersion
     }
@@ -352,6 +358,7 @@ function Normalize-Preset {
     $bitrate = '8M'; if ($raw.bitrate) { $bitrate = ([string]$raw.bitrate).Trim() }; if (-not $bitrate) { $bitrate = '8M' }
     $extra = ''; if ($raw.extra) { $extra = [string]$raw.extra }
     $weak = $false; try { $weak = [bool]$raw.weak } catch { }
+    $blankkb = $false; try { $blankkb = [bool]$raw.blankkb } catch { }
     $isDefault = $false; try { $isDefault = [bool]$raw.isDefault } catch { }
     $device = ''
     if ($raw.device) { $device = ([string]$raw.device).Trim() }
@@ -362,7 +369,7 @@ function Normalize-Preset {
     }
     return [pscustomobject]@{
         name = $name; device = $device; isDefault = $isDefault; audio = $audio; codec = $codec; maxsize = $maxsize; fps = $fps;
-        bitrate = $bitrate; buffer = $buffer; weak = $weak; extra = $extra
+        bitrate = $bitrate; buffer = $buffer; weak = $weak; blankkb = $blankkb; extra = $extra
     }
 }
 
@@ -388,7 +395,7 @@ function Save-Presets {
             $arr += [ordered]@{
                 name = [string]$p.name; device = [string]$p.device; isDefault = [bool]$p.isDefault; audio = [string]$p.audio; codec = [string]$p.codec;
                 maxsize = [int]$p.maxsize; fps = [int]$p.fps; bitrate = [string]$p.bitrate;
-                buffer = [int]$p.buffer; weak = [bool]$p.weak; extra = [string]$p.extra
+                buffer = [int]$p.buffer; weak = [bool]$p.weak; blankkb = [bool]$p.blankkb; extra = [string]$p.extra
             }
         }
         $json = ConvertTo-Json -InputObject @($arr) -Depth 4
@@ -461,7 +468,7 @@ function Ensure-DeviceDefaults {
                 audio = ([string]$d.audio); codec = ([string]$d.codec)
                 maxsize = [int]$d.maxsize; fps = [int]$d.fps
                 bitrate = $(if (([string]$d.bitrate).Trim()) { ([string]$d.bitrate).Trim() } else { '8M' })
-                buffer = [int]$d.buffer; weak = [bool]$d.weak; extra = ([string]$d.extra)
+                buffer = [int]$d.buffer; weak = [bool]$d.weak; blankkb = [bool]$d.blankkb; extra = ([string]$d.extra)
             }
             $defaultPreset = Normalize-Preset ([pscustomobject]$vals)
             [void]$script:Presets.Add($defaultPreset)
@@ -1690,9 +1697,18 @@ $chkWeak.Location = New-Object System.Drawing.Point($col1X, 210)
 $chkWeak.Font = $fontUI
 Style-DarkCheck $chkWeak
 $grpDevice.Controls.Add($chkWeak)
-$weakHintX = $col1X + 82 + 4
-$lblWeakHint = New-DarkLabel '(halve bitrate, force H.264)' $weakHintX 210 300 18 $fontSmall ([System.Drawing.Color]::FromArgb(142, 152, 168))
+$weakHintX = $col1X + 82
+$lblWeakHint = New-DarkLabel '(halve bitrate, force H.264)' $weakHintX 210 140 18 $fontSmall ([System.Drawing.Color]::FromArgb(142, 152, 168))
 $grpDevice.Controls.Add($lblWeakHint)
+
+$chkBlankKb = New-Object DarkCheckBox
+$chkBlankKb.Text = 'Use blank keyboard method'
+$chkBlankKb.AutoSize = $false
+$chkBlankKb.Size = New-Object System.Drawing.Size(226, 18)
+$chkBlankKb.Location = New-Object System.Drawing.Point($col2X, 210)
+$chkBlankKb.Font = $fontUI
+Style-DarkCheck $chkBlankKb
+$grpDevice.Controls.Add($chkBlankKb)
 
 $lblExtra = New-DarkLabel 'Extra scrcpy args' $col1X 234 $colW
 $grpDevice.Controls.Add($lblExtra)
@@ -1810,6 +1826,7 @@ $script:FastTip.ReshowDelay = 100
 $script:FastTip.ShowAlways = $true
 $script:FastTip.SetToolTip($chkFastKeys, 'Uses a tiny key helper pushed to /data/local/tmp while the Remote is open; stopped and deleted when it closes. Uncheck for standard ADB keys.')
 $script:FastTip.SetToolTip($chkStayConnected, 'Keep the ADB connection open when you close ADB Remote so the next launch is instant. Uncheck to disconnect ADB when the app closes.')
+$script:FastTip.SetToolTip($chkBlankKb, 'Hides the keyboard without a flash. Installs a small app on the device.')
 $script:FastTip.SetToolTip($btnTools, 'View, install, or reinstall the ADB and scrcpy tools used by ADB Remote.')
 $script:FastTip.SetToolTip($btnDefaultSize, 'Return the Remote window to its default size (244x392).')
 $script:FastTip.SetToolTip($btnConnect, 'When a viewing window is open and the device settings have changed, this becomes Apply settings: click it to close and reopen the viewing window with the current settings.')
@@ -1899,6 +1916,7 @@ function Load-DeviceToFields {
     $db = ([string]$d.bitrate).Trim(); if (-not $db) { $db = '8M' }
     $txtBitrate.Text = $db
     $chkWeak.Checked = [bool]$d.weak
+    $chkBlankKb.Checked = [bool]$d.blankkb
     $txtExtra.Text = [string]$d.extra
     $script:Loading = $false
     Update-DeviceInfoLabel
@@ -1921,6 +1939,7 @@ function Save-FieldsToDevice {
     $d.bitrate = $dbr
     $d.buffer = [int]$nudBuffer.Value
     $d.weak = [bool]$chkWeak.Checked
+    $d.blankkb = [bool]$chkBlankKb.Checked
     $d.extra = $txtExtra.Text.Trim()
 }
 
@@ -1942,6 +1961,7 @@ function Get-CurrentPresetValues {
         bitrate = $(if (([string]$txtBitrate.Text).Trim()) { ([string]$txtBitrate.Text).Trim() } else { '8M' })
         buffer = [int]$nudBuffer.Value
         weak = [bool]$chkWeak.Checked
+        blankkb = [bool]$chkBlankKb.Checked
         extra = ([string]$txtExtra.Text).Trim()
     }
 }
@@ -1975,6 +1995,7 @@ function Apply-PresetObject {
         $pbr = ([string]$Preset.bitrate).Trim(); if (-not $pbr) { $pbr = '8M' }
         $txtBitrate.Text = $pbr
         $chkWeak.Checked = [bool]$Preset.weak
+        $chkBlankKb.Checked = [bool]$Preset.blankkb
         $txtExtra.Text = [string]$Preset.extra
     } finally {
         $script:Loading = $false
@@ -2059,6 +2080,7 @@ function Get-DeviceSettingsSnapshot {
         bitrate = $br.ToUpperInvariant()
         buffer = [int]$Device.buffer
         weak = [bool]$Device.weak
+        blankkb = [bool]$Device.blankkb
         extra = ([string]$Device.extra).Trim()
     }
 }
@@ -2075,6 +2097,7 @@ function Get-PresetSettingsSnapshot {
         bitrate = $br.ToUpperInvariant()
         buffer = [int]$Preset.buffer
         weak = [bool]$Preset.weak
+        blankkb = [bool]$Preset.blankkb
         extra = ([string]$Preset.extra).Trim()
     }
 }
@@ -2090,7 +2113,7 @@ function Test-DeviceSettingsDirty {
     if (-not $p) { return $true }
     $dv = Get-DeviceSettingsSnapshot $Device
     $pv = Get-PresetSettingsSnapshot $p
-    foreach ($k in @('audio', 'codec', 'maxsize', 'fps', 'bitrate', 'buffer', 'weak', 'extra')) {
+    foreach ($k in @('audio', 'codec', 'maxsize', 'fps', 'bitrate', 'buffer', 'weak', 'blankkb', 'extra')) {
         if ("$($dv[$k])" -ne "$($pv[$k])") { return $true }
     }
     return $false
@@ -2100,7 +2123,7 @@ function Get-DeviceSettingsKey {
     param($Device)
     $s = Get-DeviceSettingsSnapshot $Device
     if (-not $s) { return '' }
-    return "a=$($s.audio);c=$($s.codec);m=$($s.maxsize);f=$($s.fps);b=$($s.bitrate);bf=$($s.buffer);w=$($s.weak);x=$($s.extra)"
+    return "a=$($s.audio);c=$($s.codec);m=$($s.maxsize);f=$($s.fps);b=$($s.bitrate);bf=$($s.buffer);w=$($s.weak);k=$($s.blankkb);x=$($s.extra)"
 }
 
 function Get-ActiveViewingSessionForCurrentDevice {
@@ -2165,6 +2188,13 @@ function Update-ConnectButtonAppearance {
     }
 }
 
+function Update-LedViewerState {
+    if (-not $script:RemoteView -or $script:RemoteView.IsDisposed) { return }
+    $open = $false
+    try { $open = ($null -ne (Get-ActiveViewingSessionForCurrentDevice)) } catch { }
+    try { $script:RemoteView.ViewerOpen = [bool]$open } catch { }
+}
+
 function Refresh-ConnectButton {
     $conn = $false
     if ($script:RemoteView -and -not $script:RemoteView.IsDisposed) {
@@ -2173,6 +2203,7 @@ function Refresh-ConnectButton {
     $script:UiConnected = $conn
     Update-ConnectButtonAppearance $conn
     Update-DeviceInfoLabel
+    Update-LedViewerState
 }
 
 function Remove-PresetByName {
@@ -2396,8 +2427,14 @@ function Show-PresetDialog {
     $chkPWeak.Checked = [bool]$Preset.weak
     $dlg.Controls.Add($chkPWeak)
     $pWeakHintX = 14 + [Math]::Max(70, $chkPWeak.PreferredSize.Width) + 4
-    $lblPWeakHint = New-FieldLabel '(halve bitrate, force H.264)' $pWeakHintX 250 220
+    $lblPWeakHint = New-FieldLabel '(halve bitrate, force H.264)' $pWeakHintX 250 (250 - $pWeakHintX)
     $dlg.Controls.Add($lblPWeakHint)
+    $chkPBlankKb = New-Object System.Windows.Forms.CheckBox
+    $chkPBlankKb.Text = 'Use blank keyboard method'
+    $chkPBlankKb.AutoSize = $true
+    $chkPBlankKb.Location = New-Object System.Drawing.Point(254, 250)
+    $chkPBlankKb.Checked = [bool]$Preset.blankkb
+    $dlg.Controls.Add($chkPBlankKb)
 
     $lblPExtra = New-FieldLabel 'Extra scrcpy args' 14 284 128
     $dlg.Controls.Add($lblPExtra)
@@ -2467,6 +2504,7 @@ function Show-PresetDialog {
             bitrate = $(if (([string]$txtPBitrate.Text).Trim()) { ([string]$txtPBitrate.Text).Trim() } else { '8M' })
             buffer = [int]$nudPBuffer.Value
             weak = [bool]$chkPWeak.Checked
+            blankkb = [bool]$chkPBlankKb.Checked
             extra = $txtPExtra.Text.Trim()
         }
         $existing = Find-PresetIndex $pname $DeviceName
@@ -2620,6 +2658,7 @@ $nudSize.Add_ValueChanged({ Sync-ActiveDeviceState })
 $nudFps.Add_ValueChanged({ Sync-ActiveDeviceState })
 $nudBuffer.Add_ValueChanged({ Sync-ActiveDeviceState })
 $chkWeak.Add_CheckedChanged({ Sync-ActiveDeviceState })
+$chkBlankKb.Add_CheckedChanged({ Sync-ActiveDeviceState })
 $txtBitrate.Add_SelectedIndexChanged({ Sync-ActiveDeviceState })
 $txtBitrate.Add_TextChanged({ Sync-ActiveDeviceState })
 $txtExtra.Add_TextChanged({ Sync-ActiveDeviceState })
@@ -2667,7 +2706,7 @@ $btnAdd.Add_Click({
     }
     $newDev = [pscustomobject]@{
         name = 'New device'; address = '192.168.1.100:5555'; codec = 'auto'; maxsize = 0; fps = 0;
-        bitrate = '8M'; audio = 'off'; buffer = 200; weak = $false; extra = ''; activePreset = ''; nativeWidth = 0; nativeHeight = 0; deviceModel = ''; deviceManufacturer = ''; androidVersion = ''
+        bitrate = '8M'; audio = 'off'; buffer = 200; weak = $false; hidekb = $false; blankkb = $false; extra = ''; activePreset = ''; nativeWidth = 0; nativeHeight = 0; deviceModel = ''; deviceManufacturer = ''; androidVersion = ''
     }
     [void]$script:Devices.Add($newDev)
     $script:Loading = $true
@@ -2709,7 +2748,7 @@ $btnRemove.Add_Click({
         $next = [Math]::Min($idx, $lstDevices.Items.Count - 1)
         $lstDevices.SelectedIndex = $next
     } else {
-        Load-DeviceToFields ([pscustomobject]@{ name = ''; address = ''; codec = 'auto'; maxsize = 0; fps = 0; bitrate = '8M'; audio = 'off'; buffer = 200; weak = $false; extra = '' })
+        Load-DeviceToFields ([pscustomobject]@{ name = ''; address = ''; codec = 'auto'; maxsize = 0; fps = 0; bitrate = '8M'; audio = 'off'; buffer = 200; weak = $false; blankkb = $false; extra = '' })
     }
     Update-RemoteDevices
     Save-Devices
@@ -2767,7 +2806,7 @@ $btnSavePreset.Add_Click({
     if (-not $suggest) { $suggest = $devName + ' (default)' }
     $np = [pscustomobject]@{
         name = $suggest; device = $devName; audio = $vals.audio; codec = $vals.codec; maxsize = $vals.maxsize;
-        fps = $vals.fps; bitrate = $vals.bitrate; buffer = $vals.buffer; weak = $vals.weak; extra = $vals.extra
+        fps = $vals.fps; bitrate = $vals.bitrate; buffer = $vals.buffer; weak = $vals.weak; blankkb = $vals.blankkb; extra = $vals.extra
     }
     Show-PresetDialog $np $true $devName
 })
@@ -2881,6 +2920,74 @@ $btnFindPort.Add_Click({
 # Pair dialog
 # ---------------------------------------------------------------------------
 
+function New-QrRandomToken {
+    param([int]$Length = 10)
+    $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    $bytes = New-Object byte[] $Length
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($b in $bytes) { [void]$sb.Append($chars[$b % $chars.Length]) }
+    return $sb.ToString()
+}
+
+function New-QrPairBitmap {
+    param([string]$Content)
+    $gen = New-Object QRCoder.QRCodeGenerator
+    try {
+        $data = $gen.CreateQrCode($Content, [QRCoder.QRCodeGenerator+ECCLevel]::M)
+        $qr = New-Object QRCoder.QRCode($data)
+        return $qr.GetGraphic(6, [System.Drawing.Color]::Black, [System.Drawing.Color]::White, $true)
+    } finally {
+        try { $gen.Dispose() } catch { }
+    }
+}
+
+function Wait-PairedAddress {
+    # After pairing, waits for the phone to advertise its connection port.
+    # mDNS goes first because "adb devices" can still list the previous port.
+    param([string]$Ip, [scriptblock]$KeepWaiting, [int]$Seconds = 15)
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $m = Invoke-Adb -Arguments @('mdns', 'services') -TimeoutMs 2500
+        if ($m -and $m.text) {
+            foreach ($line in ($m.text -split "`n")) {
+                if ($line -match '_adb-tls-connect\._tcp\s+([0-9.]+):(\d+)' -and $Matches[1] -eq $Ip) {
+                    return "$($Matches[1]):$($Matches[2])"
+                }
+            }
+        }
+        [System.Windows.Forms.Application]::DoEvents()
+        if (-not (& $KeepWaiting)) { return '' }
+        Start-Sleep -Milliseconds 500
+    }
+    # Nothing advertised: fall back to a live connection, as Find port does.
+    $live = Resolve-DeviceAddress $Ip
+    if ($live -and $live.Contains(':')) { return $live }
+    return ''
+}
+
+function Save-PairedAddress {
+    # Stores a freshly paired ip:port on the matching device, or on a blank /
+    # placeholder entry. Returns $false when there is no entry to fill in.
+    param([string]$Ip, [string]$Address)
+    $idx = Find-DeviceIndexByIp $Ip
+    if ($idx -lt 0) {
+        $placeholder = '192.168.1.100:5555'
+        $candidates = @()
+        for ($i = 0; $i -lt $script:Devices.Count; $i++) {
+            $a = ([string]$script:Devices[$i].address).Trim()
+            if (-not $a -or $a -eq $placeholder) { $candidates += $i }
+        }
+        if ($candidates -contains $script:CurrentIndex) { $idx = $script:CurrentIndex }
+        elseif ($candidates.Count -eq 1) { $idx = $candidates[0] }
+    }
+    if ($idx -lt 0) { return $false }
+    if ($lstDevices.SelectedIndex -ne $idx) { $lstDevices.SelectedIndex = $idx }
+    $null = Apply-DeviceAddress $idx $Address
+    $null = Write-Log "Saved $Address for $($script:Devices[$idx].name)."
+    return $true
+}
 function Show-PairDialog {
     $ip = ''
     if ($script:CurrentIndex -ge 0 -and $script:CurrentIndex -lt $script:Devices.Count) {
@@ -2948,6 +3055,12 @@ function Show-PairDialog {
     $btnCancelPair.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dlg.Controls.Add($btnCancelPair)
 
+    $btnPairQr = New-Object System.Windows.Forms.Button
+    $btnPairQr.Text = 'Pair with QR code'
+    $btnPairQr.Location = New-Object System.Drawing.Point(12, 184)
+    $btnPairQr.Size = New-Object System.Drawing.Size(140, 28)
+    $dlg.Controls.Add($btnPairQr)
+
     $dlg.AcceptButton = $btnDoPair
     $dlg.CancelButton = $btnCancelPair
 
@@ -2970,25 +3083,213 @@ function Show-PairDialog {
             Write-Log 'Pairing succeeded.'
             $lblPairStatus.ForeColor = [System.Drawing.Color]::DimGray
             $lblPairStatus.Text = 'Paired. Looking for the connection port...'
+            $btnDoPair.Enabled = $false
+            $btnPairQr.Enabled = $false
             $dlg.Refresh()
-            $resolved = ''
-            for ($attempt = 0; $attempt -lt 4; $attempt++) {
-                $cand = Resolve-DeviceAddress $dip
-                if ($cand -and $cand.Contains(':')) { $resolved = $cand; break }
-                Start-Sleep -Milliseconds 600
-            }
+            $resolved = Wait-PairedAddress $dip { $dlg.Visible }
+            if (-not $dlg.Visible) { return }
             if ($resolved) {
                 Write-Log "Found wireless debugging address $resolved"
-                $pi = Find-DeviceIndexByIp $dip
-                if ($pi -ge 0) { Apply-DeviceAddress $pi $resolved }
+                if (Save-PairedAddress $dip $resolved) {
+                    $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
+                    $dlg.Close()
+                    return
+                }
+                $lblPairStatus.Text = "Paired, but no device here uses $dip. Add one with $resolved."
             } else {
-                Write-Log 'Use Find port to get the connection port.'
+                Write-Log 'Paired, but the connection port did not appear in mDNS.'
+                $lblPairStatus.Text = 'Paired, but no connection port appeared. Close this and use Find port.'
             }
-            $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
-            $dlg.Close()
+            $lblPairStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+            $btnDoPair.Enabled = $true
+            $btnPairQr.Enabled = $true
         } else {
             $lblPairStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
             $lblPairStatus.Text = 'Pairing failed - check the port and code.'
+        }
+    })
+
+    # ---- QR pairing mode ----------------------------------------------------
+    $lblQrNote = New-Object System.Windows.Forms.Label
+    $lblQrNote.Text = 'On the phone: Settings > Developer options > Wireless debugging > "Pair device with QR code". Scan this code and keep the phone''s pairing screen open.'
+    $lblQrNote.Location = New-Object System.Drawing.Point(12, 10)
+    $lblQrNote.Size = New-Object System.Drawing.Size(380, 46)
+    $lblQrNote.Visible = $false
+    $dlg.Controls.Add($lblQrNote)
+
+    $picQr = New-Object System.Windows.Forms.PictureBox
+    $picQr.Location = New-Object System.Drawing.Point(77, 60)
+    $picQr.Size = New-Object System.Drawing.Size(250, 250)
+    $picQr.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::CenterImage
+    $picQr.BackColor = [System.Drawing.Color]::White
+    $picQr.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+    $picQr.Visible = $false
+    $dlg.Controls.Add($picQr)
+
+    $lblQrStatus = New-Object System.Windows.Forms.Label
+    $lblQrStatus.Text = ''
+    $lblQrStatus.Location = New-Object System.Drawing.Point(12, 316)
+    $lblQrStatus.Size = New-Object System.Drawing.Size(380, 40)
+    $lblQrStatus.ForeColor = [System.Drawing.Color]::DimGray
+    $lblQrStatus.Visible = $false
+    $dlg.Controls.Add($lblQrStatus)
+
+    $btnNewQr = New-Object System.Windows.Forms.Button
+    $btnNewQr.Text = 'New code'
+    $btnNewQr.Location = New-Object System.Drawing.Point(12, 372)
+    $btnNewQr.Size = New-Object System.Drawing.Size(90, 28)
+    $btnNewQr.Visible = $false
+    $dlg.Controls.Add($btnNewQr)
+
+    $btnUseCode = New-Object System.Windows.Forms.Button
+    $btnUseCode.Text = 'Use code instead'
+    $btnUseCode.Location = New-Object System.Drawing.Point(108, 372)
+    $btnUseCode.Size = New-Object System.Drawing.Size(130, 28)
+    $btnUseCode.Visible = $false
+    $dlg.Controls.Add($btnUseCode)
+
+    $codeCtrls = @($lblNote, $lblIp, $txtPairIp, $lblPort, $txtPairPort, $lblCode, $txtPairCode, $lblPairStatus, $btnDoPair, $btnPairQr)
+    $qrCtrls = @($lblQrNote, $picQr, $lblQrStatus, $btnNewQr, $btnUseCode)
+    $qrState = @{ Service = ''; Password = ''; Busy = $false; Active = $false; Done = $false }
+    $qrTimer = New-Object System.Windows.Forms.Timer
+    $qrTimer.Interval = 650
+
+    $makeQr = {
+        try {
+            $qrState.Service = 'studio-' + (New-QrRandomToken 10)
+            $qrState.Password = (New-QrRandomToken 10)
+            $content = 'WIFI:T:ADB;S:' + $qrState.Service + ';P:' + $qrState.Password + ';;'
+            $bmp = New-QrPairBitmap $content
+            if ($picQr.Image) {
+                $oldImg = $picQr.Image
+                $picQr.Image = $null
+                try { $oldImg.Dispose() } catch { }
+            }
+            $picQr.Image = $bmp
+            $picQr.Refresh()
+            $qrState.Done = $false
+            $qrState.Busy = $false
+            $lblQrStatus.ForeColor = [System.Drawing.Color]::DimGray
+            $lblQrStatus.Text = 'Waiting for the phone to scan the code...'
+            $qrTimer.Stop()
+            $qrTimer.Start()
+            $dlg.Refresh()
+        } catch {
+            $lblQrStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+            $lblQrStatus.Text = 'Could not create the QR code: ' + $_.Exception.Message
+        }
+    }
+
+    $qrTimer.Add_Tick({
+        if ($qrState.Busy -or -not $qrState.Active -or $qrState.Done) { return }
+        $qrState.Busy = $true
+        try {
+            $m = Invoke-Adb -Arguments @('mdns', 'services') -TimeoutMs 2500
+            $target = ''
+            if ($m -and $m.text) {
+                foreach ($line in ($m.text -split "`n")) {
+                    if ($line -match '^\s*(\S+)\s+_adb-tls-pairing\._tcp\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d+)') {
+                        if ($Matches[1] -eq $qrState.Service) {
+                            $target = "$($Matches[2]):$($Matches[3])"
+                            break
+                        }
+                    }
+                }
+            }
+            if (-not $target) { return }
+            $qrTimer.Stop()
+            $lblQrStatus.ForeColor = [System.Drawing.Color]::DimGray
+            $lblQrStatus.Text = "Found the phone at $target. Pairing..."
+            $dlg.Refresh()
+            Write-Log "adb pair $target (QR code)"
+            $r = Invoke-Adb -Arguments @('pair', $target, $qrState.Password) -TimeoutMs 25000
+            if ($r.text) { Write-Log $r.text }
+            if ($r.text -match 'Successfully paired') {
+                Write-Log 'Pairing succeeded.'
+                $btnNewQr.Enabled = $false
+                $btnUseCode.Enabled = $false
+                $dip = $target.Substring(0, $target.IndexOf(':'))
+                $resolved = ''
+                $lblQrStatus.ForeColor = [System.Drawing.Color]::DimGray
+                $lblQrStatus.Text = "Paired. Looking for $dip's connection port..."
+                $dlg.Refresh()
+                $resolved = Wait-PairedAddress $dip { $qrState.Active -and -not $dlg.IsDisposed }
+                if (-not $qrState.Active -or $dlg.IsDisposed) { return }
+                if ($resolved) {
+                    Write-Log "Found wireless debugging address $resolved"
+                    if (Save-PairedAddress $dip $resolved) {
+                        $qrState.Done = $true
+                        $qrState.Active = $false
+                        $qrTimer.Stop()
+                        $dlg.DialogResult = [System.Windows.Forms.DialogResult]::OK
+                        $dlg.Close()
+                        return
+                    }
+                    $lblQrStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+                    $lblQrStatus.Text = "Paired, but there is no blank or matching device entry to fill in. Add one and use $resolved."
+                    $btnNewQr.Enabled = $true
+                    $btnUseCode.Enabled = $true
+                } else {
+                    Write-Log 'Paired, but the connection port did not appear in mDNS.'
+                    $lblQrStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+                    $lblQrStatus.Text = 'Paired, but the connection port did not appear. Keep Wireless debugging on, then close and use Find port.'
+                    $btnNewQr.Enabled = $true
+                    $btnUseCode.Enabled = $true
+                }
+            } else {
+                $lblQrStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+                $lblQrStatus.Text = 'Pairing failed - click New code and scan it again.'
+                $btnNewQr.Enabled = $true
+                $btnUseCode.Enabled = $true
+            }
+        } catch {
+            $lblQrStatus.ForeColor = [System.Drawing.Color]::FromArgb(180, 40, 40)
+            $lblQrStatus.Text = 'Pairing error - click New code and try again.'
+            $btnNewQr.Enabled = $true
+            $btnUseCode.Enabled = $true
+        } finally {
+            $qrState.Busy = $false
+        }
+    })
+
+    $enterQr = {
+        $qrState.Active = $true
+        foreach ($c in $codeCtrls) { $c.Visible = $false }
+        foreach ($c in $qrCtrls) { $c.Visible = $true }
+        $btnCancelPair.Location = New-Object System.Drawing.Point(302, 372)
+        $dlg.AcceptButton = $null
+        $dlg.ClientSize = New-Object System.Drawing.Size(404, 412)
+        $dlg.Text = 'Pair wireless debugging - QR code'
+        & $makeQr
+    }
+
+    $leaveQr = {
+        $qrState.Active = $false
+        $qrTimer.Stop()
+        if ($picQr.Image) {
+            $oldImg = $picQr.Image
+            $picQr.Image = $null
+            try { $oldImg.Dispose() } catch { }
+        }
+        foreach ($c in $qrCtrls) { $c.Visible = $false }
+        foreach ($c in $codeCtrls) { $c.Visible = $true }
+        $btnCancelPair.Location = New-Object System.Drawing.Point(302, 184)
+        $dlg.AcceptButton = $btnDoPair
+        $dlg.ClientSize = New-Object System.Drawing.Size(404, 224)
+        $dlg.Text = 'Pair wireless debugging'
+    }
+
+    $btnPairQr.Add_Click({ & $enterQr })
+    $btnNewQr.Add_Click({ & $makeQr })
+    $btnUseCode.Add_Click({ & $leaveQr; $txtPairPort.Focus() })
+    $dlg.Add_FormClosing({
+        $qrState.Active = $false
+        $qrTimer.Stop()
+        try { $qrTimer.Dispose() } catch { }
+        if ($picQr.Image) {
+            $oldImg = $picQr.Image
+            $picQr.Image = $null
+            try { $oldImg.Dispose() } catch { }
         }
     })
 
@@ -3014,6 +3315,8 @@ $script:SessionTimer.Add_Tick({
     $sessionRemoved = $false
     foreach ($s in @($script:ScrcpySessions)) {
         Read-ScrcpyLogChunk $s
+        try { Update-SessionHold $s } catch { }
+        try { Update-ViewerButton $s } catch { }
         $exited = $false
         $code = $null
         try {
@@ -3023,6 +3326,7 @@ $script:SessionTimer.Add_Tick({
             $exited = $true
         }
         if ($exited) {
+            Stop-SessionHold $s
             Read-ScrcpyLogChunk $s
             if ($s.LogPartial) {
                 $tail = ([string]$s.LogPartial).Trim()
@@ -3060,6 +3364,48 @@ function Get-ScrcpySessionProcesses {
     return $list
 }
 
+function Import-RunningScrcpySessions {
+    # Adopt scrcpy windows that were left running from an earlier app session so
+    # the remote LED reflects them and closing the window updates the UI.
+    try {
+        foreach ($p in @(Get-ScrcpySessionProcesses '')) {
+            $cl = [string]$p.CommandLine
+            if (-not $cl) { continue }
+            $m = [regex]::Match($cl, '--serial(?:=|\s+)"?([^"\s]+)"?')
+            if (-not $m.Success) { continue }
+            $addr = ([string]$m.Groups[1].Value).Trim()
+            if (-not $addr) { continue }
+            $tracked = $false
+            foreach ($s in @($script:ScrcpySessions)) {
+                try {
+                    if (([string]$s.Address).Trim() -ieq $addr -and $s.Proc -and -not $s.Proc.HasExited) { $tracked = $true; break }
+                } catch { }
+            }
+            if ($tracked) { continue }
+            $proc = $null
+            try { $proc = [System.Diagnostics.Process]::GetProcessById([int]$p.ProcessId) } catch { }
+            if (-not $proc) { continue }
+            $devName = ''
+            $key = ''
+            $screen = ''
+            foreach ($d in $script:Devices) {
+                if (([string]$d.address).Trim() -ieq $addr) {
+                    $devName = [string]$d.name; $key = Get-DeviceSettingsKey $d
+                    if (Test-TwoScreenModel ([string]$d.deviceModel)) { $screen = 'big'; if ($cl -match '--display-id=1(\s|$)') { $screen = 'small' } }
+                    break
+                }
+            }
+            $sess = [pscustomobject]@{
+                Address = $addr; Name = $devName; Proc = $proc; LogPath = ''; LogPos = [long]0; LogPartial = ''
+                SettingsKey = $key; Hold = $null; Screen = $screen; Folded = $null; NeedsApp = $false; Keyboard = $null; HideKbSmall = $false
+                Both = $false; KbHidden = $false; KbMethod = ''; Button = $null; ScrcpyPid = [int]$p.ProcessId
+            }
+            [void]$script:ScrcpySessions.Add($sess)
+        }
+        if ($script:ScrcpySessions.Count -gt 0) { $script:SessionTimer.Start() }
+    } catch { }
+}
+
 function Test-ScrcpyRunning {
     param([string]$Addr = '')
     foreach ($s in @($script:ScrcpySessions)) {
@@ -3076,7 +3422,677 @@ function Test-ScrcpyRunning {
     return $false
 }
 
+# --- Folded / locked phones -------------------------------------------------
+# While the viewer is open on a closed or locked phone, helper\screen-hold.dex
+# runs on the phone: it keeps the screen awake, makes a closed phone act as open
+# when the big screen is wanted, and draws the unlock pattern. It undoes the fold
+# change itself when the viewer closes or the connection is lost.
+
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Text;
+using System.Windows.Forms;
+
+// Pipe to the on-device ScreenHold helper. Lines are queued for the UI timer.
+public class HoldLink {
+    private Process proc;
+    private System.Threading.Timer beat;
+    private readonly Queue<string> lines = new Queue<string>();
+    private readonly object sendLock = new object();
+
+    public void Start(string adb, string args) {
+        ProcessStartInfo psi = new ProcessStartInfo(adb, args);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardInput = true;
+        psi.RedirectStandardOutput = true;
+        proc = new Process();
+        proc.StartInfo = psi;
+        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) {
+            if (e.Data == null) return;
+            string t = e.Data.Trim();
+            if (t.Length > 0) lock (lines) lines.Enqueue(t);
+        };
+        proc.Start();
+        proc.BeginOutputReadLine();
+        // The helper quits after 20 s of silence, so this must not depend on the UI thread.
+        beat = new System.Threading.Timer(delegate { Send("ping"); }, null, 4000, 4000);
+    }
+
+    public string Next() { lock (lines) return lines.Count > 0 ? lines.Dequeue() : null; }
+
+    public bool Send(string text) {
+        lock (sendLock) {
+            try {
+                if (proc == null || proc.HasExited) return false;
+                byte[] b = Encoding.ASCII.GetBytes(text + "\n");
+                proc.StandardInput.BaseStream.Write(b, 0, b.Length);
+                proc.StandardInput.BaseStream.Flush();
+                return true;
+            } catch { return false; }
+        }
+    }
+
+    // Waits for the phone to be put back before returning.
+    public void Close(int waitMs) { Close(waitMs, "quit"); }
+    public void Close(int waitMs, string word) {
+        if (beat != null) { beat.Dispose(); beat = null; }
+        if (proc == null) return;
+        Send(word);
+        try { proc.StandardInput.Close(); } catch { }
+        try { if (!proc.WaitForExit(waitMs)) proc.Kill(); } catch { }
+        try { proc.Dispose(); } catch { }
+        proc = null;
+    }
+}
+
+// 3x3 dot grid. Drag to draw a pattern (sent on release), or click the dots one by
+// one and call SendTaps. Clicked dots only flash, so they don't stay on screen.
+// The pattern is handed over once and then forgotten.
+public class PatternPadView : Control {
+    private readonly List<int> dots = new List<int>();
+    private readonly List<int> taps = new List<int>();
+    private readonly Timer flash = new Timer();
+    private int flashDot = -1;
+    private bool drawing = false;
+    private Point cursor;
+    public Action<int> OnTaps;   // clicking has started (1) or ended (0)
+    public Action<string> OnPattern;
+    public Action OnTooShort;
+
+    public PatternPadView() {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.FromArgb(31, 34, 40);
+        flash.Interval = 180;
+        flash.Tick += delegate { flash.Stop(); flashDot = -1; Invalidate(); };
+    }
+    protected override void Dispose(bool disposing) {
+        if (disposing) { taps.Clear(); flash.Dispose(); }
+        base.Dispose(disposing);
+    }
+
+    public void ClearTaps() {
+        bool had = taps.Count > 0;
+        taps.Clear(); flash.Stop(); flashDot = -1; Invalidate();
+        if (had && OnTaps != null) OnTaps(0);
+    }
+    public void SendTaps() {
+        if (taps.Count < 4) { if (OnTooShort != null) OnTooShort(); return; }
+        string s = string.Join(" ", taps);
+        ClearTaps();
+        if (OnPattern != null) OnPattern(s);
+    }
+
+    private float Cell { get { return Math.Min(Width, Height) / 3f; } }
+    private PointF Dot(int i) {
+        float c = Cell;
+        return new PointF((Width - 3 * c) / 2 + c * (i % 3 + 0.5f), (Height - 3 * c) / 2 + c * (i / 3 + 0.5f));
+    }
+
+    private void Hit(Point p) {
+        float r = Cell * 0.3f;
+        for (int i = 0; i < 9; i++) {
+            PointF d = Dot(i);
+            float dx = p.X - d.X, dy = p.Y - d.Y;
+            if (dx * dx + dy * dy <= r * r) Add(dots, i);
+        }
+    }
+    private static void Add(List<int> list, int i) {
+        if (list.Contains(i)) return;
+        if (list.Count > 0) {
+            // Android also picks up a dot lying exactly between two others.
+            int q = list[list.Count - 1];
+            int rows = i / 3 + q / 3, cols = i % 3 + q % 3;
+            if (rows % 2 == 0 && cols % 2 == 0) {
+                int mid = rows / 2 * 3 + cols / 2;
+                if (!list.Contains(mid)) list.Add(mid);
+            }
+        }
+        list.Add(i);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        dots.Clear(); drawing = true; cursor = e.Location;
+        Hit(e.Location); Invalidate();
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if (!drawing) return;
+        // Fill in fast strokes so no dot is skipped.
+        Point from = cursor;
+        int steps = Math.Max(1, (Math.Abs(e.X - from.X) + Math.Abs(e.Y - from.Y)) / 6);
+        for (int k = 1; k <= steps; k++)
+            Hit(new Point(from.X + (e.X - from.X) * k / steps, from.Y + (e.Y - from.Y) * k / steps));
+        cursor = e.Location; Invalidate();
+    }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        base.OnMouseUp(e);
+        if (!drawing) return;
+        drawing = false;
+        string s = string.Join(" ", dots);
+        int n = dots.Count, first = n > 0 ? dots[0] : -1;
+        dots.Clear(); Invalidate();
+        if (n == 1) {   // a click, not a drawing
+            bool started = taps.Count == 0;
+            Add(taps, first);
+            flashDot = first; flash.Stop(); flash.Start();
+            if (started && OnTaps != null) OnTaps(1);
+            return;
+        }
+        if (n > 1) ClearTaps();   // drawing instead: start over with that
+        if (n >= 4) { if (OnPattern != null) OnPattern(s); }
+        else if (n > 0 && OnTooShort != null) OnTooShort();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color accent = Color.FromArgb(232, 138, 63);
+        List<PointF> pts = new List<PointF>();
+        foreach (int d in dots) pts.Add(Dot(d));
+        if (drawing && pts.Count > 1) pts.Add(cursor);
+        if (pts.Count > 1) using (Pen p = new Pen(accent, 5f)) {
+            p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+            g.DrawLines(p, pts.ToArray());
+        }
+        for (int i = 0; i < 9; i++) {
+            bool on = dots.Contains(i) || i == flashDot;
+            float r = on ? 11f : 7f;
+            PointF d = Dot(i);
+            using (SolidBrush b = new SolidBrush(on ? accent : (Enabled ? Color.FromArgb(217, 222, 230) : Color.FromArgb(90, 98, 112))))
+                g.FillEllipse(b, d.X - r, d.Y - r, 2 * r, 2 * r);
+        }
+    }
+}
+'@
+
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+// Keyboard on/off button that sits in the title bar of a scrcpy window. That window
+// belongs to another program, so this is a tiny window of our own placed over it: it
+// follows moves and resizes, stays right above it in the stack and never takes focus.
+public class ViewerButton : Form {
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+    private delegate void WinEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+    private delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEvent cb, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+
+    private readonly IntPtr target;
+    private readonly WinEvent callback;   // kept so it isn't collected while hooked
+    private readonly IntPtr[] hooks;
+    private readonly ToolTip tip = new ToolTip();
+    private bool keyboardOn, hover;
+
+    public static IntPtr FindWindowOf(int pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr l) {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != (uint)pid || !IsWindowVisible(h)) return true;
+            StringBuilder s = new StringBuilder(64); GetClassName(h, s, 64);
+            if (s.ToString() != "SDL_app") return true;
+            found = h; return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public ViewerButton(IntPtr window, int pid) {
+        target = window;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        tip.ShowAlways = true; tip.InitialDelay = 300;
+        IntPtr old = Aware();
+        CreateHandle();
+        Restore(old);
+        try { int round = 3; DwmSetWindowAttribute(Handle, 33, ref round, 4); int none = -2; DwmSetWindowAttribute(Handle, 34, ref none, 4); } catch { }
+        callback = delegate(IntPtr k, uint ev, IntPtr h, int obj, int child, uint th, uint tm) {
+            if (IsDisposed) return;
+            if (ev == 3 || (h == target && obj == 0)) Sync();
+        };
+        hooks = new IntPtr[] {
+            SetWinEventHook(3, 3, IntPtr.Zero, callback, 0, 0, 0),                      // any window comes to the front
+            SetWinEventHook(0x16, 0x17, IntPtr.Zero, callback, (uint)pid, 0, 0),        // minimize, restore
+            SetWinEventHook(0x8001, 0x800B, IntPtr.Zero, callback, (uint)pid, 0, 0)     // move, resize, show, hide, close
+        };
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams {
+        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80; return c; }   // no activate, tool window
+    }
+    protected override void WndProc(ref Message m) {
+        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; }   // clicking keeps the focus on the viewer
+        base.WndProc(ref m);
+    }
+
+    // Real pixels, whatever the scaling of the screen the viewer is on.
+    private static IntPtr Aware() { try { return SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch { return IntPtr.Zero; } }
+    private static void Restore(IntPtr c) { if (c != IntPtr.Zero) try { SetThreadDpiAwarenessContext(c); } catch { } }
+
+    public void SetKeyboard(bool on) {
+        keyboardOn = on;
+        tip.SetToolTip(this, on ? "On-screen keyboard is on. Click to hide it." : "On-screen keyboard is hidden. Click to let it show.");
+        Invalidate();
+    }
+
+    public void Sync() {
+        IntPtr old = Aware();
+        try {
+            const uint keep = 0x10 | 0x200;   // no activate, leave the owner alone
+            int style = IsWindow(target) ? GetWindowLong(target, -16) : 0;
+            RECT w = new RECT(), b;
+            // No title bar (full screen) or not on screen: no button.
+            bool show = (style & 0xC00000) == 0xC00000 && IsWindowVisible(target) && !IsIconic(target)
+                && GetWindowRect(target, out w) && DwmGetWindowAttribute(target, 5, out b, 16) == 0 && Place(w, b);
+            if (!show) { SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, keep | 0x80 | 1 | 2 | 4); return; }
+            bool top = (GetWindowLong(target, -20) & 8) != 0, mine = (GetWindowLong(Handle, -20) & 8) != 0;
+            if (top != mine) SetWindowPos(Handle, (IntPtr)(top ? -1 : -2), 0, 0, 0, 0, keep | 1 | 2);
+            IntPtr above = GetWindow(target, 3);
+            if (above == Handle) SetWindowPos(Handle, IntPtr.Zero, spot.X, spot.Y, spot.Width, spot.Height, keep | 4 | 0x40);
+            else SetWindowPos(Handle, above != IntPtr.Zero ? above : (IntPtr)(top ? -1 : 0), spot.X, spot.Y, spot.Width, spot.Height, keep | 0x40);
+        } finally { Restore(old); }
+    }
+
+    private Rectangle spot;
+    private bool Place(RECT w, RECT b) {
+        int h = b.B - b.T, wide = (b.R - b.L) / 3;
+        if (h <= 0 || wide <= 0 || w.R - w.L < (b.R - b.L) + wide + 60) return false;
+        int pad = Math.Max(2, h / 8);
+        spot = new Rectangle(w.L + b.L - wide - pad, w.T + b.T + pad, wide, h - 2 * pad);
+        return true;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(hover ? Color.FromArgb(62, 69, 82) : Color.FromArgb(43, 47, 55));
+        // Same colours as the menu's check mark: orange is on.
+        Color c = keyboardOn ? Color.FromArgb(232, 138, 63) : Color.FromArgb(150, 158, 172);
+        float u = ClientSize.Height / 22f, x = ClientSize.Width / 2f - 10 * u, y = ClientSize.Height / 2f - 6.5f * u;
+        using (Pen p = new Pen(c, 1.4f * u)) using (SolidBrush k = new SolidBrush(c)) {
+            float d = 4 * u, r = x + 20 * u, t = y + 13 * u;
+            using (GraphicsPath path = new GraphicsPath()) {
+                path.AddArc(x, y, d, d, 180, 90); path.AddArc(r - d, y, d, d, 270, 90);
+                path.AddArc(r - d, t - d, d, d, 0, 90); path.AddArc(x, t - d, d, d, 90, 90);
+                path.CloseFigure(); g.DrawPath(p, path);
+            }
+            for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++)
+                g.FillRectangle(k, x + (2.9f + i * 3.1f) * u, y + (3 + row * 3) * u, 1.7f * u, 1.7f * u);
+            g.FillRectangle(k, x + 6 * u, y + 9 * u, 8 * u, 1.6f * u);
+            if (!keyboardOn) {
+                using (Pen gap = new Pen(BackgroundNow(), 4 * u)) g.DrawLine(gap, x + 2 * u, y + 15 * u, x + 18 * u, y - 2 * u);
+                using (Pen s = new Pen(c, 1.6f * u)) g.DrawLine(s, x + 2 * u, y + 15 * u, x + 18 * u, y - 2 * u);
+            }
+        }
+    }
+    private Color BackgroundNow() { return hover ? Color.FromArgb(62, 69, 82) : Color.FromArgb(43, 47, 55); }
+
+    protected override void Dispose(bool disposing) {
+        if (hooks != null) for (int i = 0; i < hooks.Length; i++) if (hooks[i] != IntPtr.Zero) { UnhookWinEvent(hooks[i]); hooks[i] = IntPtr.Zero; }
+        if (disposing) tip.Dispose();
+        base.Dispose(disposing);
+    }
+}
+'@
+
+$script:PatternPad = $null
+
+function Get-PhoneScreenState {
+    # One quick query. Devices that don't fold and aren't locked (TVs, tablets in
+    # use) come back all-false and the viewer starts exactly as it always has.
+    param([string]$Addr)
+    $state = [pscustomobject]@{ TwoScreens = $false; Folded = $false; Locked = $false; Width = 1080; Height = 2400 }
+    try {
+        $q = 'getprop ro.product.model; wm size; dumpsys device_state 2>/dev/null | grep mBaseState=; ' +
+             'dumpsys window | grep isKeyguardShowing; dumpsys lock_settings 2>/dev/null | grep CredentialType:'
+        $r = Invoke-Adb -Arguments @('-s', $Addr, 'shell', $q) -TimeoutMs 5000
+        $t = [string]$r.text
+        foreach ($m in [regex]::Matches($t, 'size: (\d+)x(\d+)')) { $state.Width = [int]$m.Groups[1].Value; $state.Height = [int]$m.Groups[2].Value }
+        $state.TwoScreens = Test-TwoScreenModel $t.Trim()
+        $state.Folded = $state.TwoScreens -and ($t -match "mBaseState=.*name='CLOSED'")
+        $state.Locked = ($t -match 'isKeyguardShowing=true') -and ($t -match 'CredentialType: (PATTERN|PIN|PASSWORD)')
+    } catch { }
+    return $state
+}
+
+function Get-BesideRemoteLocation {
+    param([int]$W, [int]$H)
+    $rf = $script:RemoteForm
+    if (-not $rf -or $rf.IsDisposed) {
+        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        return New-Object System.Drawing.Point(($wa.Left + [int](($wa.Width - $W) / 2)), ($wa.Top + [int](($wa.Height - $H) / 2)))
+    }
+    $wa = [System.Windows.Forms.Screen]::FromControl($rf).WorkingArea
+    $x = $rf.Left - $W - 8
+    if ($x -lt $wa.Left) { $x = $rf.Right + 8 }
+    $x = [Math]::Max($wa.Left, [Math]::Min($x, $wa.Right - $W))
+    $y = [Math]::Max($wa.Top, [Math]::Min($rf.Top, $wa.Bottom - $H))
+    return New-Object System.Drawing.Point([int]$x, [int]$y)
+}
+
+function New-SmallDarkDialog {
+    param([string]$Title, [int]$W, [int]$H)
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = $Title
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+    $dlg.ShowInTaskbar = $false; $dlg.TopMost = $true
+    $dlg.BackColor = [System.Drawing.Color]::FromArgb(31, 34, 40)
+    $dlg.ClientSize = New-Object System.Drawing.Size($W, $H)
+    $dlg.StartPosition = 'Manual'
+    $dlg.Location = Get-BesideRemoteLocation $dlg.Width $dlg.Height
+    try { [DarkTitleBar]::Apply($dlg.Handle) } catch { }
+    return $dlg
+}
+
+function New-ScreenChoiceDialog {
+    $dlg = New-SmallDarkDialog 'Choose a screen' 260 92
+    $lbl = New-DarkLabel 'Which screen do you want to use?' 14 12 232 18 $script:UiFont ([System.Drawing.Color]::FromArgb(217, 222, 230))
+    $dlg.Controls.Add($lbl)
+    $x = 14
+    foreach ($c in @(@('Big screen', 'Yes'), @('Small screen', 'No'))) {
+        $b = New-Object System.Windows.Forms.Button
+        $b.Text = $c[0]; $b.Width = 112
+        Style-DarkButton $b 34
+        $b.Location = New-Object System.Drawing.Point($x, 42)
+        $b.DialogResult = $c[1]
+        $dlg.Controls.Add($b)
+        if ($c[1] -eq 'Yes') { $dlg.AcceptButton = $b }
+        $x += 120
+    }
+    return $dlg
+}
+
+function Show-ScreenChoice {
+    # Returns 'big', 'small' or '' (closed without choosing).
+    $dlg = New-ScreenChoiceDialog
+    try {
+        switch ([string]$dlg.ShowDialog()) { 'Yes' { return 'big' } 'No' { return 'small' } }
+        return ''
+    } finally { $dlg.Dispose() }
+}
+
+function Set-PatternPadText {
+    param([string]$Text, [bool]$Ready = $true)
+    if (-not $script:PatternPad) { return }
+    $script:PatternPad.Label.Text = $Text
+    $script:PatternPad.View.Enabled = $Ready
+    $script:PatternPad.View.Invalidate()
+}
+
+function Close-PatternPad {
+    $pad = $script:PatternPad
+    $script:PatternPad = $null
+    if ($pad) { try { $pad.Form.Close(); $pad.Form.Dispose() } catch { } }
+}
+
+function Show-PatternPad {
+    param($Session)
+    Close-PatternPad
+    $dlg = New-SmallDarkDialog 'Unlock phone' 232 276
+    $view = New-Object PatternPadView
+    $view.Location = New-Object System.Drawing.Point(6, 4)
+    $view.Size = New-Object System.Drawing.Size(220, 220)
+    $lbl = New-DarkLabel 'Draw your pattern, or click the dots' 6 226 220 44 $script:UiFont ([System.Drawing.Color]::FromArgb(217, 222, 230))
+    $lbl.TextAlign = 'MiddleCenter'
+    # Only shown while dots are being clicked, since that has no natural end.
+    $btnClear = New-Object System.Windows.Forms.Button
+    $btnClear.Text = 'Clear'; $btnClear.Width = 56
+    $btnOk = New-Object System.Windows.Forms.Button
+    $btnOk.Text = 'OK'; $btnOk.Width = 56
+    foreach ($b in $btnClear, $btnOk) { Style-DarkButton $b 30; $b.Visible = $false }
+    $btnClear.Location = New-Object System.Drawing.Point(8, 234)
+    $btnOk.Location = New-Object System.Drawing.Point(168, 234)
+    $btnClear.Add_Click({ if ($script:PatternPad) { $script:PatternPad.View.ClearTaps(); Set-PatternPadText 'Draw your pattern, or click the dots' } })
+    $btnOk.Add_Click({ if ($script:PatternPad) { $script:PatternPad.View.SendTaps() } })
+    $dlg.AcceptButton = $btnOk; $dlg.CancelButton = $btnClear   # Enter and Esc
+    $dlg.Controls.AddRange(@($view, $btnClear, $btnOk, $lbl))
+    $script:PatternPad = @{ Form = $dlg; View = $view; Label = $lbl; Ok = $btnOk; Clear = $btnClear; Session = $Session }
+    $view.OnTaps = {
+        param($n)
+        $pad = $script:PatternPad
+        if (-not $pad) { return }
+        $on = $n -gt 0
+        $pad.Ok.Visible = $on; $pad.Clear.Visible = $on
+        if ($on) { $pad.Label.SetBounds(66, 226, 100, 44); $pad.Label.Text = 'Click each dot, then OK' }
+        else { $pad.Label.SetBounds(6, 226, 220, 44) }
+    }
+    $view.OnPattern = {
+        param($dots)
+        if (-not $script:PatternPad) { return }
+        if ($script:PatternPad.Session.Hold.Send('pattern ' + $dots)) { Set-PatternPadText 'Unlocking...' $false }
+        else { Set-PatternPadText 'Lost the phone. Close the viewer and open it again.' $false }
+    }
+    $view.OnTooShort = { Set-PatternPadText 'Connect at least 4 dots' }
+    $dlg.Add_FormClosed({ param($s, $e) if ($script:PatternPad -and $script:PatternPad.Form -eq $s) { $script:PatternPad = $null } })
+    $dlg.Show()
+}
+
+function Start-SessionHold {
+    # Returns a running HoldLink, or $null if the helper could not be started.
+    param([string]$Addr, $State, [string]$Screen, [bool]$Both, [bool]$CloseKb, [bool]$KbOnly)
+    if (-not (Test-Path -LiteralPath $script:HoldDex)) { Write-Log 'Phone screen helper is missing (helper\screen-hold.dex). Reinstall ADB Remote.'; return $null }
+    $remoteDex = '/data/local/tmp/adb-remote-hold.dex'
+    $r = Invoke-Adb -Arguments @('-s', $Addr, 'push', $script:HoldDex, $remoteDex)
+    if ($r.exit -ne 0) { Write-Log ('Could not start the phone screen helper: ' + $r.text); return $null }
+    $mode = 'hold'; $display = 0; $w = 1080; $h = 2400
+    if ($State) { $w = $State.Width; $h = $State.Height }
+    if ($KbOnly) { $mode = 'kb' }
+    elseif ($Screen -eq 'big' -and $State.Folded) { $mode = 'big' }
+    elseif ($Screen -eq 'small') {
+        $mode = 'small'; if ($Both) { $mode = 'both' }
+        # An open phone shows its lock screen on the big screen.
+        if ($State.Folded) { $display = 1; $w = 748; $h = 720 }
+    }
+    $extra = ''; if ($CloseKb) { $extra = ' closekb' }
+    $link = New-Object HoldLink
+    $link.Start($script:AdbExe, "-s $Addr shell CLASSPATH=$remoteDex app_process /system/bin com.adbremote.ScreenHold $mode $display $w $h$extra")
+    return $link
+}
+
+function Update-SessionHold {
+    # Called from the session timer: acts on what the phone helper reported.
+    param($Session)
+    if ($Session.Keyboard) {
+        while ($null -ne ($line = $Session.Keyboard.Next())) {
+            if ($line -eq 'KB-HIDDEN') { Write-Log 'On-screen keyboard hidden while the viewer is open.' }
+            elseif ($line -eq 'KB-REFUSED') { Write-Log 'The device kept its own keyboard, so it could not be hidden.' }
+        }
+    }
+    if (-not $Session.Hold) { return }
+    while ($null -ne ($line = $Session.Hold.Next())) {
+        switch -Regex ($line) {
+            '^LOCKED PATTERN' { Show-PatternPad $Session; break }
+            '^LOCKED (PIN|PASSWORD)' { Write-Log 'The phone is locked. Unlock it in the viewer window.'; break }
+            '^(UNLOCKED|RESULT OK)' { if ($script:PatternPad -and $script:PatternPad.Session -eq $Session) { Close-PatternPad; Write-Log 'Phone unlocked.' }; break }
+            '^RESULT LOCKED' { Set-PatternPadText 'Still locked. Check your pattern and try again.'; break }
+            '^RESULT NOGRID' { Set-PatternPadText "The phone didn't show its pattern screen. Nothing was sent. Try again."; break }
+            '^BOTH' {
+                # Now the small screen accepts the blank keyboard.
+                if ($Session.HideKbSmall) {
+                    if ($Session.Keyboard) { $Session.Keyboard.Close(3000) }
+                    $Session.Keyboard = Start-KeyboardHide $Session.Address 'both'
+                }
+                break
+            }
+            '^KB-CLOSED' { Write-Log 'Closing the on-screen keyboard whenever it opens while the viewer is open.'; break }
+            '^ERR' { Write-Log ('Phone screen helper: ' + $line); break }
+        }
+    }
+}
+
+function Get-KbMethod {
+    # A shut Flip forces Samsung's keyboard on its small screen, so the blank one
+    # can't be used there.
+    param($Device, [string]$Screen, $Folded)
+    if ($Screen -eq 'small' -and $Folded -ne $false) { return 'close' }
+    if ([bool]$Device.blankkb) { return 'blank' }
+    return 'close'
+}
+
+function Set-SessionKeyboard {
+    # The viewer's keyboard button and the Remote's menu: hides the on-screen keyboard
+    # or lets it show. The device remembers it for next time; presets don't change it.
+    param($Session, [bool]$Hide)
+    $dev = $null
+    foreach ($d in $script:Devices) { if (([string]$d.address).Trim() -ieq [string]$Session.Address) { $dev = $d; break } }
+    if (-not $dev) { return }
+    $ok = $true
+    # The method this viewer opened with, even if the setting was changed since.
+    if (-not $Session.KbMethod) { $Session.KbMethod = Get-KbMethod $dev $Session.Screen $Session.Folded }
+    if ($Session.KbMethod -eq 'close') {
+        if (-not $Session.Hold -and $Hide) {
+            $Session.Hold = Start-SessionHold $Session.Address $null '' $false $false $true
+        }
+        if ($Session.Hold) { $ok = $Session.Hold.Send($(if ($Hide) { 'kb hide' } else { 'kb show' })) } else { $ok = -not $Hide }
+    } else {
+        if ($Session.Both) { $Session.HideKbSmall = $Hide }
+        if ($Session.Keyboard) { $ok = $Session.Keyboard.Send($(if ($Hide) { 'hide' } else { 'show' })) }
+        elseif ($Hide) { $Session.Keyboard = Start-KeyboardHide $Session.Address $Session.Screen; $ok = [bool]$Session.Keyboard }
+    }
+    if (-not $ok) { Write-Log 'Could not reach the device to change its keyboard. Close the viewer and open it again.'; return }
+    $Session.KbHidden = $Hide
+    if ([bool]$dev.hidekb -ne $Hide) { $dev.hidekb = $Hide; Save-Devices }
+    if ($Session.Button) { $Session.Button.SetKeyboard(-not $Hide) }
+    Write-Log $(if ($Hide) { 'On-screen keyboard: hidden.' } else { 'On-screen keyboard: allowed. Tap a text box to bring it up.' })
+}
+
+function Update-ViewerButton {
+    # Adds the keyboard button once scrcpy's window is there; it then follows by itself.
+    param($Session)
+    if ($Session.Button) { $Session.Button.Sync(); return }
+    if (-not $Session.ScrcpyPid) {
+        $c = Get-CimInstance Win32_Process -Filter "Name='scrcpy.exe' AND ParentProcessId=$($Session.Proc.Id)" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $c) { return }
+        $Session.ScrcpyPid = [int]$c.ProcessId
+    }
+    $h = [ViewerButton]::FindWindowOf($Session.ScrcpyPid)
+    if ($h -eq [IntPtr]::Zero) { return }
+    $b = New-Object ViewerButton($h, $Session.ScrcpyPid)
+    $b.Tag = $Session
+    $b.SetKeyboard(-not $Session.KbHidden)
+    $b.Add_Click({ param($s, $e) try { Set-SessionKeyboard $s.Tag (-not $s.Tag.KbHidden) } catch { Write-Log ('Could not change the keyboard: ' + $_.Exception.Message) } })
+    $Session.Button = $b
+    $b.Sync()
+}
+
+function Stop-SessionHold {
+    param($Session, [bool]$Switching)
+    if ($Session.Button) { try { $Session.Button.Dispose() } catch { }; $Session.Button = $null }
+    if ($script:PatternPad -and $script:PatternPad.Session -eq $Session) { Close-PatternPad }
+    # Keyboard first: a closed phone swaps keyboards when its big screen goes off.
+    if ($Session.Keyboard) {
+        try { $Session.Keyboard.Close(3000) } catch { }
+        $Session.Keyboard = $null
+    }
+    if ($Session.Hold) {
+        # Reopening right away: keep a shut phone awake, or it would lock in between.
+        try { $Session.Hold.Close(4000, $(if ($Switching) { 'quit stay' } else { 'quit' })) } catch { }
+        $Session.Hold = $null
+    }
+}
+
+# Hiding the on-screen keyboard: while the viewer is open the device uses a blank
+# keyboard (helper\blank-keyboard.apk) that draws nothing. This script notes the
+# current keyboard, switches, passes on the PC's check-ins, and switches back. If
+# the PC disappears, the app itself switches back after 15 s without a check-in.
+$script:BlankKeyboardApk = Join-Path $script:ScriptDir 'helper\blank-keyboard.apk'
+$script:BlankKeyboardVersion = 2
+$script:BlankKeyboardScript = @"
+P=com.adbremote.blankkeyboard
+ID=`$P/.BlankKeyboard
+cur() { settings get secure default_input_method; }
+msg() { cmd activity broadcast -f 32 -n `$P/.Control "`$@" >/dev/null 2>&1; }
+# A closed foldable swaps keyboards itself when its big screen comes on.
+if [ "`$1" = big ] || [ "`$1" = both ]; then
+  i=0
+  while [ "`$(cmd device_state print-state)" = 0 ] && [ `$i -lt 40 ]; do sleep 0.2; i=`$((i+1)); done
+  i=0
+  while cur | grep -q honeyboard && [ `$i -lt 16 ]; do sleep 0.25; i=`$((i+1)); done
+  sleep 0.5
+fi
+# A new install takes a few seconds to be listed as a keyboard.
+i=0
+until ime list -a -s | grep -q `$P; do
+  i=`$((i+1)); [ `$i -gt 60 ] && break
+  sleep 0.25
+done
+OLD=`$(cur)
+if [ "`$OLD" = `$ID ]; then OLD=; msg; else msg --es previous "`$OLD"; fi
+ime enable `$ID >/dev/null 2>&1
+ime set `$ID >/dev/null 2>&1
+sleep 0.7
+if [ "`$(cur)" = `$ID ]; then echo KB-HIDDEN; else echo KB-REFUSED; fi
+while read -r L; do
+  case "`$L" in
+    ping) msg ;;
+    show) if [ -n "`$OLD" ]; then ime set `$OLD >/dev/null 2>&1; else msg --ez release true; fi ;;
+    hide) N=`$(cur); if [ "`$N" != `$ID ]; then OLD=`$N; msg --es previous "`$OLD"; ime set `$ID >/dev/null 2>&1; fi ;;
+    quit*) break ;;
+  esac
+done
+if [ "`$(cur)" = `$ID ]; then
+  [ -n "`$OLD" ] && ime set `$OLD >/dev/null 2>&1
+fi
+msg --ez release true
+rm -f /data/local/tmp/adb-remote-kb.sh
+"@
+
+function Start-KeyboardHide {
+    # Returns the link that keeps the keyboard hidden, or $null if it can't be.
+    param([string]$Addr, [string]$Screen)
+    $pkg = 'com.adbremote.blankkeyboard'
+    $r = Invoke-Adb -Arguments @('-s', $Addr, 'shell', "pm list packages --show-versioncode $pkg") -TimeoutMs 8000
+    $have = 0; if ($r.text -match 'versionCode:(\d+)') { $have = [int]$Matches[1] }
+    if ($have -lt $script:BlankKeyboardVersion) {
+        if (-not (Test-Path -LiteralPath $script:BlankKeyboardApk)) { Write-Log 'The blank keyboard app is missing (helper\blank-keyboard.apk). Reinstall ADB Remote.'; return $null }
+        Write-Log 'Installing ADB Remote Blank Keyboard on the device (needed once)...'
+        $r = Invoke-Adb -Arguments @('-s', $Addr, 'install', '-r', $script:BlankKeyboardApk) -TimeoutMs 60000
+        if ($r.text -notmatch 'Success') { Write-Log ('Could not install the blank keyboard: ' + $r.text); return $null }
+    }
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($script:BlankKeyboardScript.Replace("`r", '') + "`n"))
+    $f = '/data/local/tmp/adb-remote-kb.sh'
+    $r = Invoke-Adb -Arguments @('-s', $Addr, 'shell', "echo $b64 | base64 -d > $f && echo KB-READY") -TimeoutMs 8000
+    if ($r.text -notmatch 'KB-READY') { Write-Log ('Could not hide the on-screen keyboard: ' + $r.text); return $null }
+    $link = New-Object HoldLink
+    $link.Start($script:AdbExe, "-s $Addr shell sh $f $Screen")
+    return $link
+}
 function Start-ScrcpySession {
+    param([string]$Screen = '')
+    $hold = $null
+    $kb = $null
     try {
         if (-not (Test-AdbPath $script:AdbExe)) {
             if (-not (Request-InstallTooling 'ADB')) { Write-Log 'ADB is not installed. Use ADB + scrcpy... in the settings window to install it.'; return }
@@ -3123,10 +4139,34 @@ function Start-ScrcpySession {
             return
         }
 
+        # A phone with two screens can show either one, so ask. Everything else goes straight on.
+        $phone = Get-PhoneScreenState $addr
+        if (-not $phone.TwoScreens) { $Screen = '' }
+        elseif (-not $Screen) {
+            $Screen = Show-ScreenChoice
+            if (-not $Screen) { Write-Log 'Viewer not opened: no screen chosen.'; return }
+        }
+        $changed = $phone.Folded -or $Screen -eq 'small'   # the viewer needs the helper
+        # Light both screens when an open phone's small screen is wanted (it is off otherwise).
+        $both = $Screen -eq 'small' -and -not $phone.Folded
+        # Auto-close: the helper closes the keyboard as it opens.
+        $hideKb = [bool]$d.hidekb   # where the keyboard button was left last time
+        $kbMethod = Get-KbMethod $d $Screen $phone.Folded
+        $closeKb = $hideKb -and $kbMethod -eq 'close'
+        if ($changed -or $phone.Locked -or $closeKb) {
+            $hold = Start-SessionHold $addr $phone $Screen $both $closeKb (-not $changed -and -not $phone.Locked)
+            if (-not $hold -and $changed) { return }
+        }
+
+        # In both-screens mode this waits for the helper to say BOTH (Update-SessionHold).
+        if ($hideKb -and -not $both -and -not $closeKb) { $kb = Start-KeyboardHide $addr $Screen }
+
+
         $scrcpyArgs = New-Object System.Collections.Generic.List[string]
         $scrcpyArgs.Add('--serial')
         $scrcpyArgs.Add($addr)
         foreach ($o in (Get-ScrcpyOptions $d)) { $scrcpyArgs.Add([string]$o) }
+        if ($Screen -eq 'small') { $scrcpyArgs.Add('--display-id=1') }
 
         $argLine = (($scrcpyArgs | ForEach-Object { Quote-Arg $_ }) -join ' ')
         Write-Log "scrcpy $argLine"
@@ -3151,8 +4191,10 @@ function Start-ScrcpySession {
         if (-not $proc) { throw 'scrcpy did not start.' }
         $sess = [pscustomobject]@{
             Address = $addr; Name = [string]$d.name; Proc = $proc; LogPath = $logPath; LogPos = [long]0; LogPartial = ''
-            SettingsKey = (Get-DeviceSettingsKey $d)
+            SettingsKey = (Get-DeviceSettingsKey $d); Hold = $hold; Screen = $Screen; Folded = [bool]$phone.Folded; NeedsApp = [bool]$changed; Keyboard = $kb; HideKbSmall = ($both -and $hideKb -and -not $closeKb)
+            Both = $both; KbHidden = ($hideKb -and [bool]$(if ($closeKb -or $both) { $hold } else { $kb })); KbMethod = $kbMethod; Button = $null; ScrcpyPid = 0
         }
+        $hold = $null; $kb = $null   # the session owns them now
         [void]$script:ScrcpySessions.Add($sess)
         $script:AppliedSettingsKeys[$addr] = [string]$sess.SettingsKey
         $script:SessionTimer.Start()
@@ -3160,11 +4202,13 @@ function Start-ScrcpySession {
         Refresh-ConnectButton
     } catch {
         Write-Log ('Error: ' + $_.Exception.Message)
+    } finally {
+        foreach ($x in @($kb, $hold)) { if ($x) { try { $x.Close(3000) } catch { } } }
     }
 }
 
 function Stop-ScrcpySession {
-    param([string]$Addr = '')
+    param([string]$Addr = '', [bool]$Switching = $false)
     $stopped = $false
     # Stop tracked sessions for this address (all when Addr is empty).
     foreach ($s in @($script:ScrcpySessions)) {
@@ -3177,6 +4221,7 @@ function Stop-ScrcpySession {
                 $stopped = $true
             }
         } catch { }
+        Stop-SessionHold $s $Switching
         try {
             if ($s.Address -and ($s.PSObject.Properties.Name -contains 'SettingsKey') -and $s.SettingsKey) {
                 $script:AppliedSettingsKeys[[string]$s.Address] = [string]$s.SettingsKey
@@ -3229,6 +4274,25 @@ function Toggle-RemoteViewing {
     }
 }
 
+function Open-PhoneScreen {
+    # From the Remote's right-click menu: opens the viewer on this screen or
+    # switches to it; picking the one already showing closes it.
+    # $Screen is 'big', 'small', or '' for a device with one screen.
+    param([string]$Screen)
+    try {
+        $s = Get-ActiveViewingSessionForCurrentDevice
+        if ($s -and [string]$s.Screen -eq $Screen) { Stop-ScrcpySession $s.Address; return }
+        if (-not ($script:RemoteView -and $script:RemoteView.IsConnected)) {
+            if (-not (Connect-DeviceConnection)) { return }
+        }
+        $addr = Resolve-AndApply-DeviceAddress $script:CurrentIndex
+        if (Test-ScrcpyRunning $addr) { Stop-ScrcpySession $addr $true; Start-Sleep -Milliseconds 250 }
+        Start-ScrcpySession -Screen $Screen
+    } catch {
+        Write-Log ('Could not open the viewer: ' + $_.Exception.Message)
+    }
+}
+
 function Connect-DeviceConnection {
     try {
         if (-not (Test-AdbPath $script:AdbExe)) {
@@ -3252,8 +4316,11 @@ function Connect-DeviceConnection {
             return $false
         }
         $wasViewing = Test-ScrcpyRunning $addr
+        $wasScreen = ''
         if ($wasViewing) {
-            Stop-ScrcpySession $addr
+            $vs = Get-ActiveViewingSessionForCurrentDevice
+            if ($vs) { $wasScreen = [string]$vs.Screen }
+            Stop-ScrcpySession $addr $true
             Start-Sleep -Milliseconds 250
         }
         $btnConnect.Enabled = $false
@@ -3289,7 +4356,7 @@ function Connect-DeviceConnection {
             $script:RemoteView.RefreshConnection()
             $script:RemoteView.EnsureHelper()
         }
-        if ($wasViewing) { Start-ScrcpySession }
+        if ($wasViewing) { Start-ScrcpySession -Screen $wasScreen }
         return $true
     } catch {
         Write-Log ('Error: ' + $_.Exception.Message)
@@ -3471,6 +4538,21 @@ public class RemoteView : Control {
     public Action OnToggleToolbox;
     public Action OnLedClick;
     public Action<bool> OnConnectionChanged;
+    // True while a screen viewer (scrcpy) session is open for this device.
+    private volatile bool viewerOpen = false;
+    public bool ViewerOpen {
+        get { return viewerOpen; }
+        set {
+            if (viewerOpen == value) return;
+            viewerOpen = value;
+            try {
+                if (IsHandleCreated && !IsDisposed) {
+                    if (InvokeRequired) BeginInvoke(new MethodInvoker(Invalidate));
+                    else Invalidate();
+                }
+            } catch { }
+        }
+    }
     private bool dropdownOpen = false;
     private int dropdownHover = -1;
     private volatile int shieldMenuOption = 0;
@@ -3555,8 +4637,13 @@ public class RemoteView : Control {
     private string holdId = null;
     private int holdRepeatCount = 0;
     private const int HoldDelayMs = 450;
-    private const int HoldIntervalMs = 130;
+    private const int HoldIntervalMs = 70;
     private const int HoldMaxRepeats = 100;
+    private System.Windows.Forms.Timer hoverTipTimer = null;
+    private string hoverTipTarget = null;
+    private bool ledTipShown = false;
+    private bool topTipShown = false;
+    private const int TooltipDelayMs = 600;
 
     private Color Graphite = Color.FromArgb(31, 34, 40);
     private Color BodyBorder = Color.FromArgb(58, 64, 75);
@@ -4482,8 +5569,10 @@ public class RemoteView : Control {
             }
         }
         Color dot;
-        if (connected) dot = st == "" ? Accent : AccentBright;
-        else dot = st == "" ? Color.FromArgb(74, 81, 96) : Color.FromArgb(110, 118, 132);
+        if (connected) {
+            if (viewerOpen) dot = st == "" ? Color.FromArgb(64, 190, 116) : Color.FromArgb(96, 220, 146);
+            else dot = st == "" ? Accent : AccentBright;
+        } else dot = st == "" ? Color.FromArgb(74, 81, 96) : Color.FromArgb(110, 118, 132);
         using (SolidBrush b = new SolidBrush(dot)) {
             g.FillEllipse(b, ledPt.X - 3.5f * s, ledPt.Y - 3.5f * s, 7f * s, 7f * s);
         }
@@ -4609,8 +5698,13 @@ public class RemoteView : Control {
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); UpdateWindowRegion(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); UpdateWindowRegion(); Invalidate(); }
 
-    private void StartVolumeHold(string id) {
-        StopVolumeHold();
+    // Volume and D-pad directions share the same hold-to-repeat behavior.
+    private static bool IsHoldKey(string id) {
+        return id == "volup" || id == "voldown" || id == "up" || id == "down" || id == "left" || id == "right";
+    }
+
+    private void StartKeyHold(string id) {
+        StopKeyHold();
         holdId = id;
         holdRepeatCount = 0;
         if (holdTimer == null) {
@@ -4623,24 +5717,123 @@ public class RemoteView : Control {
     }
 
     private void OnHoldTick() {
-        if (holdId == null) { StopVolumeHold(); return; }
-        if (!connected || pressed != holdId) { StopVolumeHold(); return; }
-        if (holdRepeatCount >= HoldMaxRepeats) { StopVolumeHold(); return; }
+        if (holdId == null) { StopKeyHold(); return; }
+        if (!connected || pressed != holdId) { StopKeyHold(); return; }
+        if (holdRepeatCount >= HoldMaxRepeats) { StopKeyHold(); return; }
         holdRepeatCount++;
         holdTimer.Interval = HoldIntervalMs;
         Perform(holdId);
     }
 
-    private void StopVolumeHold() {
+    private void StopKeyHold() {
         if (holdTimer != null) holdTimer.Stop();
         holdId = null;
         holdRepeatCount = 0;
     }
 
+    // ---------------------------------------------------------------------
+    // LED tooltip: shown after a 250 ms hover delay and updates with the
+    // LED's current meaning (viewer open/closed, or not connected).
+    // ---------------------------------------------------------------------
+
+    private string LedTipText() {
+        if (!connected) return "Not connected \u2014 click to connect & view";
+        if (viewerOpen) return "Screen viewer is open \u2014 click to close";
+        return "Screen viewer is closed \u2014 click to open";
+    }
+
+    private void SyncTooltips() {
+        bool wantLed = (hover == "led") && pressed == null && !dropdownOpen;
+        if (!wantLed && ledTipShown) { ledTipShown = false; Invalidate(); }
+        bool wantTop = (hover == "top") && !dropdownOpen;
+        if (!wantTop && topTipShown) { topTipShown = false; Invalidate(); }
+        string target = wantLed ? "led" : (wantTop ? "top" : null);
+        if (target == null || (target == "led" && ledTipShown) || (target == "top" && topTipShown)) {
+            if (hoverTipTimer != null) hoverTipTimer.Stop();
+            hoverTipTarget = null;
+            return;
+        }
+        if (hoverTipTimer == null) {
+            hoverTipTimer = new System.Windows.Forms.Timer();
+            hoverTipTimer.Interval = TooltipDelayMs;
+            hoverTipTimer.Tick += delegate {
+                hoverTipTimer.Stop();
+                string t = hoverTipTarget;
+                if (t == "led" && hover == "led" && pressed == null && !dropdownOpen) {
+                    ledTipShown = true;
+                    Invalidate();
+                } else if (t == "top" && hover == "top" && !dropdownOpen) {
+                    topTipShown = true;
+                    Invalidate();
+                }
+            };
+        }
+        if (hoverTipTarget != target) {
+            hoverTipTarget = target;
+            hoverTipTimer.Stop();
+            hoverTipTimer.Start();
+        } else if (!hoverTipTimer.Enabled) {
+            hoverTipTimer.Start();
+        }
+    }
+
+    private void DrawLedTip(Graphics g, Font smallFont) {
+        if (!ledTipShown) return;
+        string text = LedTipText();
+        if (text == null || text.Length == 0) return;
+        float maxBubbleW = Math.Max(80f * s, w - 12f * s);
+        float padX = 8f * s;
+        float padY = 5f * s;
+        float textMaxW = Math.Max(20f, maxBubbleW - padX * 2f);
+        List<string> lines = new List<string>();
+        string line = "";
+        foreach (string word in text.Split(' ')) {
+            string cand = line.Length == 0 ? word : line + " " + word;
+            SizeF sz = g.MeasureString(cand, smallFont);
+            if (line.Length == 0 || sz.Width <= textMaxW) { line = cand; }
+            else { lines.Add(line); line = word; }
+        }
+        if (line.Length > 0) lines.Add(line);
+        if (lines.Count == 0) return;
+        float lineH = smallFont.GetHeight(g);
+        float maxLineW = 0f;
+        foreach (string l in lines) {
+            SizeF ls = g.MeasureString(l, smallFont);
+            if (ls.Width > maxLineW) maxLineW = ls.Width;
+        }
+        float bw = Math.Min(maxBubbleW, maxLineW + padX * 2f);
+        float bh = lines.Count * lineH + padY * 2f;
+        float bx = innerL;
+        if (bx + bw > w - 6f * s) bx = Math.Max(6f * s, w - bw - 6f * s);
+        // Prefer above the LED so the pointer doesn't sit on top of it.
+        float by = ledPt.Y - 10f * s - bh;
+        if (by < 4f * s) {
+            by = ledPt.Y + 14f * s;
+            if (by + bh > h - 4f * s) by = Math.Max(4f * s, h - bh - 4f * s);
+        }
+        RectangleF pr = new RectangleF(bx, by, bw, bh);
+        using (GraphicsPath pp = RoundRect(pr, 6f * s)) {
+            using (SolidBrush pb = new SolidBrush(Color.FromArgb(43, 47, 55))) g.FillPath(pb, pp);
+            using (Pen ppn = new Pen(Color.FromArgb(74, 81, 96), 1f * s)) g.DrawPath(ppn, pp);
+        }
+        using (SolidBrush b = new SolidBrush(TitleColor)) {
+            using (StringFormat sf = new StringFormat()) {
+                sf.Alignment = StringAlignment.Near;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.FormatFlags = StringFormatFlags.NoWrap;
+                for (int i = 0; i < lines.Count; i++) {
+                    RectangleF tr = new RectangleF(pr.X + padX, pr.Y + padY + i * lineH, pr.Width - padX * 2f, lineH);
+                    g.DrawString(lines[i], smallFont, b, tr, sf);
+                }
+            }
+        }
+    }
+
     protected override void Dispose(bool disposing) {
         if (disposing) {
-            try { StopVolumeHold(); } catch { }
+            try { StopKeyHold(); } catch { }
             if (holdTimer != null) { try { holdTimer.Dispose(); } catch { } holdTimer = null; }
+            if (hoverTipTimer != null) { try { hoverTipTimer.Dispose(); } catch { } hoverTipTimer = null; }
             lock (keyLock) { disposed = true; pending.Clear(); }
             try { StopConnectionWatch(); } catch { }
             try { StopHelper(true, false); } catch { }
@@ -4663,7 +5856,7 @@ public class RemoteView : Control {
         if (id == null) {
             int edge = EdgeAt(p);
             if (edge != 0) {
-                if (hover != null) { hover = null; Invalidate(); }
+                if (hover != null) { hover = null; Invalidate(); SyncTooltips(); }
                 Cursor = CursorForEdge(edge);
                 return;
             }
@@ -4672,6 +5865,7 @@ public class RemoteView : Control {
         if (id != hover) {
             hover = id;
             Invalidate();
+            SyncTooltips();
         }
     }
 
@@ -4683,6 +5877,7 @@ public class RemoteView : Control {
             if (hover != null) { hover = null; changed = true; }
             if (dropdownOpen) { dropdownOpen = false; dropdownHover = -1; changed = true; }
             if (changed) Invalidate();
+            SyncTooltips();
         }
     }
 
@@ -4713,6 +5908,7 @@ public class RemoteView : Control {
             hover = null;
             Cursor = Cursors.Default;
             Invalidate();
+            SyncTooltips();
             if (di >= 0) {
                 SelectedDeviceIndex = di;
                 if (OnSelectDevice != null) OnSelectDevice(di);
@@ -4727,6 +5923,7 @@ public class RemoteView : Control {
             hover = "handle";
             Perform("handle");
             Invalidate();
+            SyncTooltips();
             return;
         }
         if (id == null) {
@@ -4742,29 +5939,32 @@ public class RemoteView : Control {
         hover = id;
         Capture = true;
         Invalidate();
-        if (id == "volup" || id == "voldown") StartVolumeHold(id);
+        SyncTooltips();
+        if (IsHoldKey(id)) StartKeyHold(id);
     }
 
     protected override void OnMouseUp(MouseEventArgs e) {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left || pressed == null) return;
         string was = pressed;
-        bool wasVolume = (was == "volup" || was == "voldown");
-        if (wasVolume) StopVolumeHold();
+        bool wasHold = IsHoldKey(was);
+        if (wasHold) StopKeyHold();
         pressed = null;
         Capture = false;
         string id = HitTest(new PointF(e.X, e.Y));
         hover = id;
         Cursor = id != null ? Cursors.Hand : Cursors.Default;
         Invalidate();
-        if (!wasVolume && id == was) Perform(was);
+        SyncTooltips();
+        if (!wasHold && id == was) Perform(was);
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e) {
         base.OnMouseCaptureChanged(e);
         if (!Capture) {
-            StopVolumeHold();
+            StopKeyHold();
             if (pressed != null) { pressed = null; Invalidate(); }
+            SyncTooltips();
         }
     }
 
@@ -4820,6 +6020,7 @@ public class RemoteView : Control {
             DrawFooter(g, smallFont);
             DrawHandle(g);
             if (dropdownOpen) DrawDropdown(g, nameFont);
+            DrawLedTip(g, smallFont);
         }
     }
 
@@ -5051,8 +6252,8 @@ public class RemoteView : Control {
         using (SolidBrush b = new SolidBrush(Color.White)) {
             g.FillEllipse(b, kx - 5.5f * s, footerCy - 5.5f * s, 11f * s, 11f * s);
         }
-        // The label is hidden until the toggle is hovered, then pops up above it.
-        if (tst != "") {
+        // The label appears above the toggle after the hover delay.
+        if (topTipShown) {
             float popW = 72f * s;
             float popH = 18f * s;
             RectangleF pr = new RectangleF(toggleRect.X, footerCy - 29f * s, popW, popH);
@@ -5323,6 +6524,136 @@ function Toggle-ToolboxWindow {
     }
 }
 
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @"
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+// Right-click menu in the same colours as the Remote's tooltips.
+public class DarkMenuRenderer : ToolStripRenderer {
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+    private static readonly Color Back = Color.FromArgb(43, 47, 55), Line = Color.FromArgb(74, 81, 96);
+
+    public static void Style(ContextMenuStrip m) {
+        m.Renderer = new DarkMenuRenderer();
+        m.BackColor = Back;
+        m.ForeColor = Color.FromArgb(232, 236, 242);
+        m.HandleCreated += delegate {
+            // Windows 11 rounds the corners and draws the outline; older versions keep square ones.
+            try {
+                int round = 2, c = ColorTranslator.ToWin32(Line);
+                DwmSetWindowAttribute(m.Handle, 33, ref round, 4);
+                DwmSetWindowAttribute(m.Handle, 34, ref c, 4);
+            } catch { }
+        };
+    }
+
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) {
+        using (SolidBrush b = new SolidBrush(Back)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+    }
+    protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {
+        if (Environment.OSVersion.Version.Build >= 22000) return;
+        using (Pen p = new Pen(Line)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+    }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+        if (!e.Item.Selected || !e.Item.Enabled) return;
+        Rectangle r = new Rectangle(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (GraphicsPath g = new GraphicsPath())
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(62, 69, 82))) {
+            int d = 8;
+            g.AddArc(r.X, r.Y, d, d, 180, 90); g.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            g.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); g.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            g.CloseFigure();
+            e.Graphics.FillPath(b, g);
+        }
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+        e.TextColor = e.Item.Enabled ? Color.FromArgb(232, 236, 242) : Color.FromArgb(118, 126, 140);
+        TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, e.TextColor, e.TextFormat);
+    }
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) {
+        Rectangle r = e.ImageRectangle;
+        float u = r.Height / 16f, x = r.X + r.Width / 2f, y = r.Y + r.Height / 2f;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (Pen p = new Pen(Color.FromArgb(232, 138, 63), 2f * u)) {
+            p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+            e.Graphics.DrawLines(p, new PointF[] { new PointF(x - 4.5f * u, y), new PointF(x - 1.5f * u, y + 3.5f * u), new PointF(x + 4.5f * u, y - 3.5f * u) });
+        }
+    }
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
+        int y = e.Item.Height / 2;
+        using (Pen p = new Pen(Line)) e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
+    }
+}
+"@
+
+function Test-TwoScreenModel {
+    # Only the Galaxy Z Flip 5 has been tested; other foldables number and
+    # handle their fold states differently.
+    param([string]$Model)
+    return ($Model -match '^SM-F731')
+}
+
+function New-RemoteMenu {
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    [DarkMenuRenderer]::Style($menu)
+    $menu.Font = $fontUI
+    $menu.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 4)
+    $items = [ordered]@{
+        big = 'Big screen'; small = 'Small screen'; viewer = 'Screen Viewer'; sep1 = '-'
+        keyboard = 'On-screen keyboard'; sep3 = '-'
+        disconnect = 'Disconnect ADB'; sep2 = '-'
+        size = "Default size ($($script:RemoteDefaultW)x$($script:RemoteDefaultH))"
+    }
+    foreach ($k in $items.Keys) {
+        if ($items[$k] -eq '-') { $it = New-Object System.Windows.Forms.ToolStripSeparator }
+        else {
+            $it = New-Object System.Windows.Forms.ToolStripMenuItem
+            $it.Text = $items[$k]
+            $it.Padding = New-Object System.Windows.Forms.Padding(0, 3, 0, 3)
+        }
+        $it.Name = $k
+        [void]$menu.Items.Add($it)
+    }
+    # Run after the menu has closed; opening a viewer takes a few seconds.
+    $menu.Items['big'].Add_Click({ [void]$script:RemoteForm.BeginInvoke([Action]{ Open-PhoneScreen 'big' }) })
+    $menu.Items['small'].Add_Click({ [void]$script:RemoteForm.BeginInvoke([Action]{ Open-PhoneScreen 'small' }) })
+    $menu.Items['viewer'].Add_Click({ [void]$script:RemoteForm.BeginInvoke([Action]{ Open-PhoneScreen '' }) })
+    $menu.Items['keyboard'].Add_Click({ [void]$script:RemoteForm.BeginInvoke([Action]{
+        $s = Get-ActiveViewingSessionForCurrentDevice
+        if ($s) { Set-SessionKeyboard $s (-not $s.KbHidden) }
+    }) })
+    $menu.Items['disconnect'].Add_Click({ [void]$script:RemoteForm.BeginInvoke([Action]{ Disconnect-DeviceConnection }) })
+    $menu.Items['size'].Add_Click({ Reset-RemoteSize })
+    $menu.Add_Opening({ param($s, $e) Update-RemoteMenu $s })
+    return $menu
+}
+
+function Update-RemoteMenu {
+    param($Menu)
+    $two = $false
+    if ($script:CurrentIndex -ge 0 -and $script:CurrentIndex -lt $script:Devices.Count) {
+        $d = $script:Devices[$script:CurrentIndex]
+        if ($d.PSObject.Properties.Name -contains 'deviceModel') { $two = Test-TwoScreenModel ([string]$d.deviceModel) }
+    }
+    $sess = Get-ActiveViewingSessionForCurrentDevice
+    foreach ($k in 'big', 'small') {
+        $Menu.Items[$k].Visible = $two
+        $Menu.Items[$k].Checked = ($sess -and [string]$sess.Screen -eq $k)
+    }
+    $Menu.Items['viewer'].Visible = -not $two
+    $Menu.Items['viewer'].Checked = [bool]$sess
+    # Ticked while the device's own keyboard may show. Only makes sense with a viewer open.
+    foreach ($k in 'keyboard', 'sep3') { $Menu.Items[$k].Visible = [bool]$sess }
+    $Menu.Items['keyboard'].Checked = ($sess -and -not $sess.KbHidden)
+    $Menu.ShowImageMargin = $false
+    $Menu.ShowCheckMargin = $true
+    $Menu.Items['disconnect'].Enabled = [bool]($script:RemoteView -and $script:RemoteView.IsConnected)
+}
 function Remember-RemoteGeometry {
     try {
         $f = $script:RemoteForm
@@ -5456,11 +6787,7 @@ function Show-RemoteWindow {
     $view.OnConnectionChanged = { param($c) Update-ConnectionUi ([bool]$c) }
     $rf.Controls.Add($view)
 
-    $remoteMenu = New-Object System.Windows.Forms.ContextMenuStrip
-    $miDefaultSize = New-Object System.Windows.Forms.ToolStripMenuItem
-    $miDefaultSize.Text = "Default size ($($script:RemoteDefaultW)x$($script:RemoteDefaultH))"
-    $miDefaultSize.Add_Click({ Reset-RemoteSize })
-    [void]$remoteMenu.Items.Add($miDefaultSize)
+    $remoteMenu = New-RemoteMenu
     $rf.ContextMenuStrip = $remoteMenu
     $view.ContextMenuStrip = $remoteMenu
 
@@ -5510,6 +6837,11 @@ function Show-RemoteWindow {
         # The Remote is the main window now: closing it exits the app.
         if (-not $script:Exiting) {
             $script:Exiting = $true
+            # A phone with a changed screen goes back to normal without the app, so its viewer
+            # would go dark: close it too. Other viewers may stay open.
+            foreach ($s in @($script:ScrcpySessions)) {
+                try { if ($s.NeedsApp) { Stop-ScrcpySession ([string]$s.Address) } else { Stop-SessionHold $s } } catch { }
+            }
             if (-not $script:StayConnected) {
                 try {
                     if ($script:CurrentIndex -ge 0 -and $script:CurrentIndex -lt $script:Devices.Count) {
@@ -5533,6 +6865,8 @@ function Show-RemoteWindow {
     # owner (the main toolbox window) every time the remote is clicked.
     $rf.Show()
     $rf.Activate()
+    try { Import-RunningScrcpySessions } catch { }
+    try { Update-LedViewerState } catch { }
 }
 
 $btnScreen.Add_Click({ Toggle-RemoteViewing })

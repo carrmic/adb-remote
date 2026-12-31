@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.adbremote.blankkeyboard" android:versionCode="2" android:versionName="1.1">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <queries><intent><action android:name="android.view.InputMethod" /></intent></queries>
+    <application android:label="ADB Remote Blank Keyboard" android:allowBackup="false">
+        <service android:name=".BlankKeyboard" android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
+        <!-- DUMP is held by adb's shell user, not by ordinary apps. -->
+        <receiver android:name=".Control" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

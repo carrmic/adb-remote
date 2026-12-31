@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$AppVersion = '1.2.3'
+$AppVersion = '1.3.0'
 $AppId = 'ClaudeGeneral.ADBRemote'
 $here = $PSScriptRoot
 if (-not $here) { $here = Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -257,7 +257,7 @@ if (-not (Test-Path -LiteralPath $uninstallSrc)) {
     $alt = Join-Path (Split-Path -Parent $bundleDir) 'installer\Uninstall-ADBRemote.ps1'
     if (Test-Path -LiteralPath $alt) { $uninstallSrc = $alt }
 }
-foreach ($need in @('ADB Remote.ps1', 'launch.vbs', 'helper\at-remote.dex', 'icons\toolbox.ico', 'icons\remote.ico')) {
+foreach ($need in @('ADB Remote.ps1', 'launch.vbs', 'helper\at-remote.dex', 'helper\screen-hold.dex', 'helper\blank-keyboard.apk', 'icons\toolbox.ico', 'icons\remote.ico', 'lib\QRCoder.dll')) {
     if (-not (Test-Path -LiteralPath (Join-Path $appSrc $need))) { throw "Missing application file: $need" }
 }
 
@@ -278,15 +278,20 @@ Write-Host "Install folder: $InstallDir"
 # --- Copy app files -------------------------------------------------------
 if (Test-Path -LiteralPath $InstallDir) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
 else { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
-foreach ($sub in @('icons', 'helper')) {
+foreach ($sub in @('icons', 'helper', 'lib')) {
     $sd = Join-Path $InstallDir $sub
     if (-not (Test-Path -LiteralPath $sd)) { New-Item -ItemType Directory -Path $sd -Force | Out-Null }
 }
 Copy-Item -LiteralPath (Join-Path $appSrc 'ADB Remote.ps1') -Destination (Join-Path $InstallDir 'ADB Remote.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $appSrc 'launch.vbs') -Destination (Join-Path $InstallDir 'launch.vbs') -Force
 Copy-Item -LiteralPath (Join-Path $appSrc 'helper\at-remote.dex') -Destination (Join-Path $InstallDir 'helper\at-remote.dex') -Force
+Copy-Item -LiteralPath (Join-Path $appSrc 'helper\screen-hold.dex') -Destination (Join-Path $InstallDir 'helper\screen-hold.dex') -Force
+Copy-Item -LiteralPath (Join-Path $appSrc 'helper\blank-keyboard.apk') -Destination (Join-Path $InstallDir 'helper\blank-keyboard.apk') -Force
 Copy-Item -LiteralPath (Join-Path $appSrc 'icons\toolbox.ico') -Destination (Join-Path $InstallDir 'icons\toolbox.ico') -Force
 Copy-Item -LiteralPath (Join-Path $appSrc 'icons\remote.ico') -Destination (Join-Path $InstallDir 'icons\remote.ico') -Force
+Copy-Item -LiteralPath (Join-Path $appSrc 'lib\QRCoder.dll') -Destination (Join-Path $InstallDir 'lib\QRCoder.dll') -Force
+$qrLicense = Join-Path $appSrc 'lib\QRCoder.LICENSE.txt'
+if (Test-Path -LiteralPath $qrLicense) { Copy-Item -LiteralPath $qrLicense -Destination (Join-Path $InstallDir 'lib\QRCoder.LICENSE.txt') -Force }
 Set-Content -LiteralPath (Join-Path $InstallDir '.installed') -Value $AppVersion -Encoding UTF8
 if (Test-Path -LiteralPath $uninstallSrc) {
     Copy-Item -LiteralPath $uninstallSrc -Destination (Join-Path $InstallDir 'Uninstall-ADBRemote.ps1') -Force

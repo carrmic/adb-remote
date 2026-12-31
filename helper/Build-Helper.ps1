@@ -1,29 +1,34 @@
-# Rebuilds helper\at-remote.dex from helper\AtRemote.java using the installed
-# Android Studio JDK and Android SDK command-line tools.
-# Only needed if AtRemote.java changes; the toolbox uses at-remote.dex directly.
+# Rebuilds the on-device helpers from their Java source:
+#   AtRemote.java   -> at-remote.dex    (fast keys)
+#   ScreenHold.java -> screen-hold.dex  (folded/locked phone: stay awake, unlock pattern)
+# Only needed if the Java changes; the app uses the .dex files directly.
+# Uses the JDK and SDK from Android Studio, or the copies bundled with Unity.
+param([ValidateSet('AtRemote', 'ScreenHold')][string[]]$Name = @('AtRemote', 'ScreenHold'))
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$javac = 'C:\Program Files\Android\Android Studio\jbr\bin\javac.exe'
-$sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
-$androidJar = Join-Path $sdk 'platforms\android-33\android.jar'
-$d8 = Join-Path $sdk 'build-tools\34.0.0\d8.bat'
-foreach ($p in @($javac, $androidJar, $d8)) {
-    if (-not (Test-Path -LiteralPath $p)) { throw "Missing required tool: $p" }
+$outNames = @{ AtRemote = 'at-remote.dex'; ScreenHold = 'screen-hold.dex' }
+$sdks = @((Join-Path $env:LOCALAPPDATA 'Android\Sdk'), 'C:\Program Files\Unity\Hub\Editor\*\Editor\Data\PlaybackEngines\AndroidPlayer\SDK')
+function Find-Tool([string]$What, [string[]]$Patterns) {
+    $hit = Get-Item -Path $Patterns -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+    if (-not $hit) { throw "Missing required tool: $What" }
+    return $hit.FullName
 }
-$build = Join-Path $env:TEMP 'adb-remote-helper-build'
-if (Test-Path -LiteralPath $build) { Remove-Item -LiteralPath $build -Recurse -Force }
-New-Item -ItemType Directory -Path (Join-Path $build 'classes') -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $build 'dex') -Force | Out-Null
+$javac = Find-Tool 'javac' @('C:\Program Files\Android\Android Studio\jbr\bin\javac.exe')
+$java = Join-Path (Split-Path -Parent $javac) 'java.exe'
+$androidJar = Find-Tool 'android.jar' ($sdks | ForEach-Object { Join-Path $_ 'platforms\android-3*\android.jar' })
+$d8 = Find-Tool 'd8.jar' ($sdks | ForEach-Object { Join-Path $_ 'build-tools\*\lib\d8.jar' })
 
-& $javac --release 8 -classpath $androidJar -d (Join-Path $build 'classes') (Join-Path $here 'AtRemote.java')
-if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }
-
-$classes = Get-ChildItem -LiteralPath (Join-Path $build 'classes') -Recurse -Filter '*.class' | ForEach-Object { $_.FullName }
-& $d8 --release --lib $androidJar --min-api 26 --output (Join-Path $build 'dex') $classes
-if ($LASTEXITCODE -ne 0) { throw "d8 failed ($LASTEXITCODE)" }
-
-$outDex = Join-Path $here 'at-remote.dex'
-Copy-Item -LiteralPath (Join-Path $build 'dex\classes.dex') -Destination $outDex -Force
-$len = (Get-Item -LiteralPath $outDex).Length
-Write-Output "Built $outDex ($len bytes)"
+foreach ($n in $Name) {
+    $build = Join-Path $env:TEMP "adb-remote-helper-build-$n"
+    if (Test-Path -LiteralPath $build) { Remove-Item -LiteralPath $build -Recurse -Force }
+    foreach ($sub in 'classes', 'dex') { New-Item -ItemType Directory -Path (Join-Path $build $sub) -Force | Out-Null }
+    & $javac -Xlint:-options --release 8 -classpath $androidJar -d (Join-Path $build 'classes') (Join-Path $here "$n.java")
+    if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }
+    $classes = Get-ChildItem -LiteralPath (Join-Path $build 'classes') -Recurse -Filter '*.class' | ForEach-Object { $_.FullName }
+    & $java -cp $d8 com.android.tools.r8.D8 --release --lib $androidJar --min-api 26 --output (Join-Path $build 'dex') $classes
+    if ($LASTEXITCODE -ne 0) { throw "d8 failed ($LASTEXITCODE)" }
+    $outDex = Join-Path $here $outNames[$n]
+    Copy-Item -LiteralPath (Join-Path $build 'dex\classes.dex') -Destination $outDex -Force
+    Write-Output "Built $outDex ($((Get-Item -LiteralPath $outDex).Length) bytes)"
+}
